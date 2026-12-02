@@ -285,6 +285,33 @@
     const natural = (oct + 1) * 12 + STEP_SEMI[step];
     return { step, alter: midi - natural, octave: oct, midi };
   }
+  // nootwaarde -> Nederlandse naam ("gepunteerde kwartnoot", "achtste rust", ...)
+  const LEN_NAMES = {
+    4: ['hele noot', 'hele rust'], 3: ['gepunteerde halve noot', 'gepunteerde halve rust'],
+    2: ['halve noot', 'halve rust'], 1.5: ['gepunteerde kwartnoot', 'gepunteerde kwartrust'],
+    1: ['kwartnoot', 'kwartrust'], 0.75: ['gepunteerde achtste noot', 'gepunteerde achtste rust'],
+    0.5: ['achtste noot', 'achtste rust'], 0.375: ['gepunteerde zestiende noot', 'gepunteerde zestiende rust'],
+    0.25: ['zestiende noot', 'zestiende rust'], 0.125: ['32e noot', '32e rust'],
+    0.333: ['achtste noot (triool)', 'achtste rust (triool)'], 0.667: ['kwartnoot (triool)', 'kwartrust (triool)']
+  };
+  function lengthName(n) {
+    if (n.grace) return 'voorslag';
+    const m = S.score && S.score.measures.find((x) => x.notes.includes(n));
+    if (n.rest && m) {
+      const ms = S.score.measures;
+      for (let j = m.index; j >= 0 && j > m.index - 32; j--) {
+        if (ms[j].multiRest > 1 && j + ms[j].multiRest > m.index) return `${ms[j].multiRest} maten rust`;
+      }
+      if (m.notes.length === 1) return 'hele maat rust';
+    }
+    const d = Math.round(n.dur * 1000) / 1000;
+    const pair = LEN_NAMES[d];
+    if (!pair) return n.rest ? 'rust' : '';
+    let t = pair[n.rest ? 1 : 0];
+    if (n.tieStart) t += ', overgebonden';
+    else if (n.tieStop) t += ' (vastgebonden)';
+    return t;
+  }
   const nameHTML = (step, alter, octave) => `${dutchName(step, alter)}<sub>${octave}</sub>`;
 
   /* ======================================================================
@@ -322,12 +349,12 @@
       })();
       return this.loading;
     }
-    async start() {
+    async start(maxWait = 8000) {
       this.setup();
       if (this.ctx.state !== 'running') await this.ctx.resume();
       unlockIOS();
       const l = this.load();
-      await Promise.race([l, new Promise((r) => setTimeout(r, 8000))]);
+      await Promise.race([l, new Promise((r) => setTimeout(r, maxWait))]);
     }
     setVolume(v) { this.volume = v; if (this.master) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.03); }
     play(midi, when, dur, gain) {
@@ -628,11 +655,19 @@
       return;
     }
     const e = S.tl.events.find((x) => x.k === k && best && x.n.idx === best.idx) || S.tl.events.find((x) => x.k === k);
-    if (e) selectEvent(e, false);
+    if (e) selectEvent(e, false, true);
   });
 
-  function selectEvent(e, scroll) {
+  // één keer kort de aangewezen noot laten horen
+  async function previewNote(e) {
+    if (!e || e.n.rest || e.n.midi === null) return;
+    await audio.start(1500);
+    audio.stopAll();
+    audio.play(e.n.midi + (S.score.chromatic || 0), audio.ctx.currentTime + 0.02, e.n.grace ? 0.25 : 0.75, DYN_GAIN.mf);
+  }
+  function selectEvent(e, scroll, sound) {
     if (S.playing) pause();
+    if (sound) previewNote(e);
     S.sel = { e };
     S.peek = false;
     S.current = e;
@@ -649,7 +684,7 @@
     let i = S.sel ? ev.indexOf(S.sel.e) : (S.current ? ev.indexOf(S.current) : -1);
     do { i += dir; } while (i >= 0 && i < ev.length && ev[i].n.grace);
     if (i < 0 || i >= ev.length) return;
-    selectEvent(ev[i], true);
+    selectEvent(ev[i], true, true);
   }
 
   function stopSilently() { S.playing = false; clearInterval(S.timer); if (audio.ctx) audio.stopAll(); S.vq = []; }
@@ -674,14 +709,13 @@
     const n = e.n;
     if (n.rest) {
       $('#monWritten').textContent = 'rust';
-      $('#monSounding').textContent = '–';
+      $('#monLen').textContent = lengthName(n);
       setValves(null);
       $('#monFinger').textContent = 'rust';
       return;
     }
     $('#monWritten').innerHTML = nameHTML(n.step, n.alter, n.octave);
-    const s = soundingSpelling(n, S.score.chromatic);
-    $('#monSounding').innerHTML = nameHTML(s.step, s.alter, s.octave);
+    $('#monLen').textContent = lengthName(n);
     const f = FINGER[n.midi];
     setValves(f || null);
     let txt = f ? (f.length ? f.join(' + ') : 'open') : 'buiten bereik';
@@ -702,7 +736,7 @@
   function resetMonitor(label) {
     $('#monMeasure').textContent = '–';
     const p = $('#monPass'); p.textContent = label; p.className = 'tag';
-    $('#monWritten').textContent = '–'; $('#monSounding').textContent = '–';
+    $('#monWritten').textContent = '–'; $('#monLen').textContent = '–';
     $('#monFinger').textContent = '–'; $('#monDyn').textContent = '–'; $('#monDynSmall').textContent = '';
     S.peek = false; applyFingerVisibility();
     setValves(null);
