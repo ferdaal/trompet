@@ -1,0 +1,859 @@
+/*
+ * Trompet oefenspeler
+ * --------------------
+ * Leest een stuk als MusicXML (het standaard bestandsformaat voor bladmuziek):
+ *   1. parseScore()     -> maten, noten, herhalingen, volta's, D.C./Fine uit het bestand
+ *   2. buildOrder()     -> de echte speelvolgorde (herhalingen, 1e/2e volta, D.C. al Fine)
+ *   3. buildTimeline()  -> elke noot met starttijd, dynamiek, articulatie, overbindingen
+ *   4. Sequencer        -> plant de klanken nauwkeurig in met de Web Audio-klok
+ *   5. Notenbeeld       -> OpenSheetMusicDisplay tekent het blad; wij leggen er cursor en markering over
+ * Een nieuw stuk toevoegen = een .musicxml-bestand in /pieces zetten en het in pieces.json opnemen.
+ */
+'use strict';
+{
+  const $ = (s) => document.querySelector(s);
+  const EPS = 1e-6;
+
+  /* ======================================================================
+   * 1. MUSICXML INLEZEN
+   * ==================================================================== */
+  const STEP_SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  const STEPS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+
+  function childText(el, sel) {
+    const c = el.querySelector(sel);
+    return c ? c.textContent.trim() : null;
+  }
+  function childNum(el, sel) {
+    const t = childText(el, sel);
+    return t === null ? null : parseFloat(t);
+  }
+
+  function parseScore(text) {
+    const doc = new DOMParser().parseFromString(text, 'application/xml');
+    if (doc.querySelector('parsererror')) throw new Error('Dit bestand is geen geldige MusicXML.');
+    const root = doc.documentElement;
+    if (root.nodeName !== 'score-partwise') throw new Error('Alleen MusicXML in "partwise"-vorm wordt ondersteund.');
+    const title = childText(root, 'work > work-title') || childText(root, 'movement-title') || 'Zonder titel';
+    const composer = childText(root, 'identification > creator[type="composer"]') || '';
+    const partName = childText(root, 'part-list score-part part-name') || '';
+    const part = root.querySelector('part');
+    if (!part) throw new Error('Geen partij gevonden in dit bestand.');
+
+    let divisions = 1, beats = 4, beatType = 4, fifths = 0, chromatic = 0;
+    const measures = [];
+    for (const mEl of part.children) {
+      if (mEl.nodeName !== 'measure') continue;
+      const m = {
+        index: measures.length, number: mEl.getAttribute('number') || String(measures.length + 1),
+        notes: [], dirs: [], length: 0, beats, beatType, fifths,
+        repeatForward: false, repeatBackward: false, repeatTimes: 2,
+        endingStart: null, endingStop: null, fine: false, dacapo: false,
+        segno: false, dalsegno: false, coda: false, tocoda: false, multiRest: 0
+      };
+      let t = 0, maxT = 0, voice = null, lastOnset = 0;
+      const soundAttrs = (s, q) => {
+        if (!s) return;
+        if (s.getAttribute('fine')) m.fine = true;
+        if (s.getAttribute('dacapo') === 'yes') m.dacapo = true;
+        if (s.getAttribute('segno')) m.segno = true;
+        if (s.getAttribute('dalsegno')) m.dalsegno = true;
+        if (s.getAttribute('coda')) m.coda = true;
+        if (s.getAttribute('tocoda')) m.tocoda = true;
+        const tempo = s.getAttribute('tempo');
+        if (tempo) m.dirs.push({ q, tempo: parseFloat(tempo) });
+      };
+      for (const el of mEl.children) {
+        switch (el.nodeName) {
+          case 'attributes': {
+            const d = childNum(el, 'divisions'); if (d) divisions = d;
+            const b = childNum(el, 'time > beats'); if (b) beats = b;
+            const bt = childNum(el, 'time > beat-type'); if (bt) beatType = bt;
+            const f = childNum(el, 'key > fifths'); if (f !== null) fifths = f;
+            const c = childNum(el, 'transpose > chromatic'); if (c !== null) chromatic = c;
+            const mr = childNum(el, 'measure-style > multiple-rest'); if (mr) m.multiRest = mr;
+            Object.assign(m, { beats, beatType, fifths });
+            break;
+          }
+          case 'direction': {
+            const q = (t + (childNum(el, 'offset') || 0)) / divisions;
+            const placement = el.getAttribute('placement') || '';
+            const dyn = el.querySelector('direction-type > dynamics > *');
+            if (dyn) m.dirs.push({ q, dyn: dyn.nodeName });
+            el.querySelectorAll('direction-type > words').forEach((w) => {
+              const txt = w.textContent.trim();
+              if (txt) m.dirs.push({ q, words: txt, placement, bold: w.getAttribute('font-weight') === 'bold' });
+            });
+            if (el.querySelector('direction-type > segno')) m.segno = true;
+            if (el.querySelector('direction-type > coda')) m.coda = true;
+            soundAttrs(el.querySelector('sound'), q);
+            break;
+          }
+          case 'sound': soundAttrs(el, t / divisions); break;
+          case 'barline': {
+            const rep = el.querySelector('repeat');
+            if (rep) {
+              if (rep.getAttribute('direction') === 'forward') m.repeatForward = true;
+              else { m.repeatBackward = true; m.repeatTimes = parseInt(rep.getAttribute('times') || '2', 10); }
+            }
+            const end = el.querySelector('ending');
+            if (end) {
+              const nums = (end.getAttribute('number') || '1').split(/[ ,]+/).filter(Boolean).map(Number);
+              const type = end.getAttribute('type');
+              if (type === 'start') m.endingStart = nums;
+              else m.endingStop = nums; // stop of discontinue
+            }
+            break;
+          }
+          case 'backup': t -= childNum(el, 'duration') || 0; break;
+          case 'forward': t += childNum(el, 'duration') || 0; maxT = Math.max(maxT, t); break;
+          case 'note': {
+            const isChord = !!el.querySelector('chord');
+            const isGrace = !!el.querySelector('grace');
+            const dur = isGrace ? 0 : (childNum(el, 'duration') || 0);
+            const v = childText(el, 'voice') || '1';
+            if (voice === null) voice = v;
+            const onset = isChord ? lastOnset : t;
+            if (!isChord && !isGrace) { lastOnset = t; t += dur; maxT = Math.max(maxT, t); }
+            if (v !== voice || isChord) break; // trompet speelt één stem
+            const rest = !!el.querySelector('rest');
+            const n = {
+              idx: m.notes.length, q: onset / divisions, dur: dur / divisions, rest, grace: isGrace,
+              midi: null, step: null, alter: 0, octave: null,
+              accent: !!el.querySelector('articulations > accent, articulations > strong-accent'),
+              staccato: !!el.querySelector('articulations > staccato, articulations > staccatissimo'),
+              tenuto: !!el.querySelector('articulations > tenuto'),
+              tieStart: !!el.querySelector('tie[type="start"]'),
+              tieStop: !!el.querySelector('tie[type="stop"]'),
+              slurStart: !!el.querySelector('notations > slur[type="start"]'),
+              slurStop: !!el.querySelector('notations > slur[type="stop"]')
+            };
+            if (!rest) {
+              n.step = childText(el, 'pitch > step');
+              n.alter = childNum(el, 'pitch > alter') || 0;
+              n.octave = childNum(el, 'pitch > octave');
+              n.midi = (n.octave + 1) * 12 + STEP_SEMI[n.step] + n.alter;
+            }
+            m.notes.push(n);
+            break;
+          }
+        }
+      }
+      m.length = maxT / divisions;
+      if (m.length < EPS) m.length = (beats * 4) / beatType;
+      measures.push(m);
+    }
+    if (!measures.length) throw new Error('Het bestand bevat geen maten.');
+    return { title, composer, partName, measures, chromatic };
+  }
+
+  /* ======================================================================
+   * 2. SPEELVOLGORDE (herhalingen, volta's, D.C./D.S. al Fine/Coda)
+   *    Conventie: na D.C./D.S. worden herhalingen niet opnieuw gespeeld
+   *    en wordt meteen de laatste volta genomen.
+   * ==================================================================== */
+  function buildOrder(measures, withRepeats) {
+    const out = [];
+    const endOfEnding = (from, nums) => {
+      for (let j = from; j < measures.length; j++) {
+        const s = measures[j].endingStop;
+        if (s && s.some((x) => nums.includes(x))) return j;
+      }
+      return from;
+    };
+    let i = 0, jumped = false, repeatStart = 0, pass = 1, guard = 0;
+    const taken = new Map();
+    const segnoIdx = measures.findIndex((m) => m.segno);
+    const codaIdx = measures.findIndex((m, k) => m.coda && k > 0);
+    let arrivedByJump = false;
+    while (i < measures.length && guard++ < 20000) {
+      const m = measures[i];
+      const secondTime = jumped || !withRepeats;
+      if (m.repeatForward && !arrivedByJump) { repeatStart = i; pass = 1; }
+      arrivedByJump = false;
+      if (m.endingStart) {
+        const last = endOfEnding(i, m.endingStart);
+        const isRepeatEnding = measures[last].repeatBackward;
+        const skip = secondTime ? isRepeatEnding : !m.endingStart.includes(pass);
+        if (skip) { i = last + 1; continue; }
+      }
+      out.push({ i, dc: jumped });
+      if (jumped && m.fine) break;
+      if (jumped && m.tocoda && codaIdx > i) { i = codaIdx; continue; }
+      if (m.repeatBackward && !secondTime) {
+        const n = taken.get(i) || 0;
+        if (n < m.repeatTimes - 1) { taken.set(i, n + 1); pass++; i = repeatStart; arrivedByJump = true; continue; }
+      }
+      if (withRepeats && !jumped && (m.dacapo || m.dalsegno)) {
+        jumped = true;
+        i = m.dalsegno && segnoIdx >= 0 ? segnoIdx : 0;
+        repeatStart = i; pass = 1;
+        continue;
+      }
+      i++;
+    }
+    // hoeveelste keer wordt elke maat gespeeld?
+    const seen = new Map();
+    for (const o of out) {
+      const c = (seen.get(o.i) || 0) + 1;
+      seen.set(o.i, c);
+      o.time = c;
+    }
+    return out;
+  }
+
+  /* ======================================================================
+   * 3. TIJDLIJN
+   * ==================================================================== */
+  const GRACE_Q = 0.125; // voorslag: een 32e vóór de tel
+
+  function buildTimeline(score, order) {
+    const events = [], beats = [], starts = [];
+    let q = 0, dyn = 'mf', legato = false, section = '';
+    order.forEach((o, k) => {
+      const m = score.measures[o.i];
+      starts.push(q);
+      const beatLen = 4 / m.beatType;
+      for (let b = 0; b * beatLen < m.length - EPS; b++) beats.push({ q: q + b * beatLen, down: b === 0 });
+      const dirs = m.dirs.slice().sort((a, b) => a.q - b.q);
+      let di = 0;
+      const applyDirs = (upto) => {
+        while (di < dirs.length && dirs[di].q <= upto + EPS) {
+          const d = dirs[di++];
+          if (d.dyn) dyn = d.dyn;
+          if (d.words) {
+            if (/legato/i.test(d.words)) legato = true;
+            else if (d.bold && d.placement !== 'below' && /^[A-Z]/.test(d.words)) { legato = false; section = d.words; }
+          }
+        }
+      };
+      let graceRun = [];
+      for (const n of m.notes) {
+        applyDirs(n.q);
+        const e = { q: q + n.q, dur: n.dur, soundDur: n.dur, n, mi: o.i, k, dyn, legato, section, dc: o.dc, time: o.time, silent: n.rest };
+        if (n.grace) { graceRun.push(e); continue; }
+        graceRun.forEach((g, j) => { g.q = e.q - (graceRun.length - j) * GRACE_Q; g.dur = g.soundDur = GRACE_Q; events.push(g); });
+        graceRun = [];
+        events.push(e);
+      }
+      applyDirs(Infinity);
+      q += m.length;
+    });
+    // overbindingen samenvoegen tot één lange toon
+    let lastSounding = null;
+    for (const e of events) {
+      if (e.n.rest || e.n.grace) { if (e.n.rest) lastSounding = null; continue; }
+      if (e.n.tieStop && lastSounding && lastSounding.n.midi === e.n.midi &&
+          Math.abs(lastSounding.q + lastSounding.soundDur - e.q) < 0.01) {
+        lastSounding.soundDur += e.dur;
+        e.silent = true;
+        e.tiedFrom = lastSounding;
+        continue;
+      }
+      lastSounding = e;
+    }
+    return { events, beats, starts, totalQ: q };
+  }
+
+  /* ======================================================================
+   * 4. NAMEN EN VINGERZETTINGEN (genoteerd, Bes-trompet)
+   * ==================================================================== */
+  const FINGER = {
+    54: [1, 2, 3], 55: [1, 3], 56: [2, 3], 57: [1, 2], 58: [1], 59: [2], 60: [],
+    61: [1, 2, 3], 62: [1, 3], 63: [2, 3], 64: [1, 2], 65: [1], 66: [2], 67: [],
+    68: [2, 3], 69: [1, 2], 70: [1], 71: [2], 72: [], 73: [1, 2], 74: [1], 75: [2],
+    76: [], 77: [1], 78: [2], 79: [], 80: [2, 3], 81: [1, 2], 82: [1], 83: [2], 84: []
+  };
+  const SLIDE_HINT = { 54: '3e trekker uit', 61: '3e trekker uit', 62: '3e trekker uit' };
+
+  function dutchName(step, alter) {
+    if (alter === 0) return step;
+    if (alter > 0) return step + 'is'.repeat(alter);
+    if (step === 'B') return alter === -1 ? 'Bes' : 'Beses';
+    if (step === 'E' || step === 'A') return step + 's' + 'es'.repeat(-alter - 1);
+    return step + 'es'.repeat(-alter);
+  }
+  // klinkende toon: één diatonische stap omlaag, 'chromatic' halve tonen (Bes-trompet: -2)
+  function soundingSpelling(n, chromatic) {
+    if (!chromatic) return { step: n.step, alter: n.alter, octave: n.octave, midi: n.midi };
+    const diat = Math.round(chromatic * 7 / 12);
+    let si = STEPS.indexOf(n.step) + diat, oct = n.octave;
+    while (si < 0) { si += 7; oct--; }
+    while (si > 6) { si -= 7; oct++; }
+    const step = STEPS[si];
+    const midi = n.midi + chromatic;
+    const natural = (oct + 1) * 12 + STEP_SEMI[step];
+    return { step, alter: midi - natural, octave: oct, midi };
+  }
+  const nameHTML = (step, alter, octave) => `${dutchName(step, alter)}<sub>${octave}</sub>`;
+
+  /* ======================================================================
+   * 5. GELUID
+   * ==================================================================== */
+  const DYN_GAIN = { ppp: 0.22, pp: 0.3, p: 0.4, mp: 0.52, mf: 0.64, f: 0.8, ff: 0.95, fff: 1.05, sf: 0.95, sfz: 0.95, fp: 0.8 };
+
+  class Trumpet {
+    constructor() { this.ctx = null; this.inst = null; this.loading = null; this.volume = 0.8; this.synthNodes = new Set(); }
+    setup() {
+      if (this.ctx) return;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      this.ctx = new AC();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.volume;
+      const comp = this.ctx.createDynamicsCompressor();
+      comp.threshold.value = -10; comp.ratio.value = 4;
+      this.master.connect(comp).connect(this.ctx.destination);
+      this.clickBus = this.ctx.createGain();
+      this.clickBus.gain.value = 0.9;
+      this.clickBus.connect(this.ctx.destination);
+    }
+    load() {
+      this.setup();
+      if (this.loading) return this.loading;
+      const status = (t) => { $('#audioStatus').textContent = t; };
+      status('Trompetgeluid laden…');
+      const tryFont = (font) => Soundfont.instrument(this.ctx, 'trumpet', { soundfont: font, destination: this.master });
+      this.loading = (async () => {
+        if (typeof Soundfont === 'undefined') { status('Trompetgeluid niet beschikbaar: eenvoudige klank gebruikt'); return; }
+        for (const font of ['MusyngKite', 'FluidR3_GM']) {
+          try { this.inst = await tryFont(font); status('Trompetgeluid geladen · klinkt zoals een Bes-trompet (een hele toon lager dan genoteerd)'); return; } catch (e) { /* volgende proberen */ }
+        }
+        status('Trompetgeluid kon niet laden: eenvoudige klank gebruikt');
+      })();
+      return this.loading;
+    }
+    async start() {
+      this.setup();
+      if (this.ctx.state !== 'running') await this.ctx.resume();
+      unlockIOS();
+      const l = this.load();
+      await Promise.race([l, new Promise((r) => setTimeout(r, 8000))]);
+    }
+    setVolume(v) { this.volume = v; if (this.master) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.03); }
+    play(midi, when, dur, gain) {
+      if (this.inst) { this.inst.play(midi, when, { duration: dur, gain: gain * 1.9 }); return; }
+      this.synth(midi, when, dur, gain);
+    }
+    synth(midi, when, dur, gain) {
+      const c = this.ctx, f = 440 * Math.pow(2, (midi - 69) / 12);
+      const o = c.createOscillator(), lp = c.createBiquadFilter(), g = c.createGain();
+      o.type = 'sawtooth'; o.frequency.value = f;
+      lp.type = 'lowpass'; lp.frequency.setValueAtTime(f * 2, when); lp.frequency.linearRampToValueAtTime(f * 6, when + 0.05);
+      g.gain.setValueAtTime(0.0001, when);
+      g.gain.linearRampToValueAtTime(0.28 * gain, when + 0.03);
+      g.gain.setValueAtTime(0.22 * gain, when + Math.max(0.04, dur - 0.04));
+      g.gain.exponentialRampToValueAtTime(0.0001, when + dur + 0.05);
+      o.connect(lp).connect(g).connect(this.master);
+      o.start(when); o.stop(when + dur + 0.08);
+      this.synthNodes.add(o); o.onended = () => this.synthNodes.delete(o);
+    }
+    click(when, down) {
+      const c = this.ctx, o = c.createOscillator(), g = c.createGain();
+      o.type = 'square'; o.frequency.value = down ? 1500 : 1000;
+      g.gain.setValueAtTime(down ? 0.25 : 0.15, when);
+      g.gain.exponentialRampToValueAtTime(0.0001, when + 0.04);
+      o.connect(g).connect(this.clickBus); o.start(when); o.stop(when + 0.05);
+      this.synthNodes.add(o); o.onended = () => this.synthNodes.delete(o);
+    }
+    stopAll() {
+      if (this.inst) this.inst.stop();
+      for (const o of this.synthNodes) { try { o.stop(); } catch (e) { /* al gestopt */ } }
+      this.synthNodes.clear();
+    }
+  }
+
+  // iPhone: Web Audio is stil als de stille-modus-schakelaar aan staat, tenzij er een <audio>-element speelt.
+  let iosUnlocked = false;
+  function unlockIOS() {
+    if (iosUnlocked) return;
+    iosUnlocked = true;
+    try {
+      const sr = 8000, len = sr / 2, buf = new ArrayBuffer(44 + len * 2), v = new DataView(buf);
+      const w = (o, s) => [...s].forEach((ch, i) => v.setUint8(o + i, ch.charCodeAt(0)));
+      w(0, 'RIFF'); v.setUint32(4, 36 + len * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true);
+      v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true);
+      v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, len * 2, true);
+      const a = new Audio(URL.createObjectURL(new Blob([buf], { type: 'audio/wav' })));
+      a.loop = true; a.setAttribute('playsinline', ''); a.volume = 0.01;
+      a.play().catch(() => {});
+    } catch (e) { /* niet nodig buiten iOS */ }
+  }
+
+  /* ======================================================================
+   * 6. SEQUENCER
+   * ==================================================================== */
+  const audio = new Trumpet();
+  const S = {
+    score: null, piece: null, order: [], tl: null,
+    playing: false, tempo: 112, metro: false, repeats: true, autoScroll: true,
+    evIdx: 0, beatIdx: 0, anchorT: 0, anchorQ: 0, timer: null, vq: [], current: null
+  };
+  const spb = () => 60 / S.tempo;
+  const qToT = (q) => S.anchorT + (q - S.anchorQ) * spb();
+  const tToQ = (t) => S.anchorQ + (t - S.anchorT) / spb();
+
+  function rebuild() {
+    S.order = buildOrder(S.score.measures, S.repeats);
+    S.tl = buildTimeline(S.score, S.order);
+  }
+
+  function schedule() {
+    const now = audio.ctx.currentTime, horizon = now + 0.15;
+    const { events, beats } = S.tl;
+    while (S.evIdx < events.length && qToT(events[S.evIdx].q) < horizon) {
+      const e = events[S.evIdx++];
+      const when = Math.max(now, qToT(e.q));
+      if (!e.silent) {
+        let gain = DYN_GAIN[e.dyn] || 0.64;
+        if (e.n.accent) gain *= 1.22;
+        let len = e.soundDur * spb();
+        if (e.n.grace) len = Math.min(len, 0.09);
+        else if (e.n.staccato) len *= 0.5;
+        else if (e.legato || e.n.tenuto || e.n.tieStart) len *= 1.0;
+        else len *= e.n.accent ? 0.82 : 0.9;
+        audio.play(e.n.midi + (S.score.chromatic || 0), when, Math.max(0.05, len), Math.min(gain, 1.2));
+      }
+      S.vq.push({ t: when, e });
+    }
+    while (S.beatIdx < beats.length && qToT(beats[S.beatIdx].q) < horizon) {
+      const b = beats[S.beatIdx++];
+      if (S.metro) audio.click(Math.max(now, qToT(b.q)), b.down);
+    }
+    if (S.evIdx >= events.length && now > qToT(S.tl.totalQ) + 0.2) finish();
+  }
+
+  async function play(fromOrderIdx) {
+    if (!S.tl) return;
+    $('#lblPlay').textContent = '…';
+    await audio.start();
+    const { events, beats, starts } = S.tl;
+    const fromMeasure = typeof fromOrderIdx === 'number';
+    if (fromMeasure) {
+      S.evIdx = events.findIndex((e) => e.k >= fromOrderIdx);
+      if (S.evIdx < 0) S.evIdx = 0;
+    }
+    if (S.evIdx >= events.length) S.evIdx = 0;
+    const first = events[S.evIdx];
+    // vanaf een maat: begin op de eerste tel; bij hervatten: precies bij de volgende noot
+    const startQ = fromMeasure || S.evIdx === 0 ? Math.min(first.q, starts[first.k]) : first.q;
+    S.beatIdx = beats.findIndex((b) => b.q >= startQ - EPS);
+    if (S.beatIdx < 0) S.beatIdx = beats.length;
+    S.anchorQ = startQ;
+    S.anchorT = audio.ctx.currentTime + 0.12;
+    S.vq = [];
+    S.playing = true;
+    clearInterval(S.timer);
+    S.timer = setInterval(schedule, 25);
+    schedule();
+    setPlayUI(true);
+  }
+
+  function pause() {
+    if (!S.playing) return;
+    const nowQ = tToQ(audio.ctx.currentTime);
+    S.playing = false;
+    clearInterval(S.timer);
+    audio.stopAll();
+    // verder vanaf de noot die nu klinkt of als eerstvolgende komt
+    const ev = S.tl.events;
+    let i = ev.findIndex((e) => e.q + e.dur > nowQ + EPS && !e.n.grace);
+    S.evIdx = i < 0 ? 0 : i;
+    while (S.evIdx > 0 && ev[S.evIdx - 1].n.grace && ev[S.evIdx - 1].k === ev[S.evIdx].k) S.evIdx--;
+    S.vq = [];
+    setPlayUI(false);
+  }
+
+  function stop(done) {
+    S.playing = false;
+    clearInterval(S.timer);
+    if (audio.ctx) audio.stopAll();
+    S.evIdx = 0; S.vq = [];
+    setPlayUI(false);
+    clearHighlight();
+    resetMonitor(done ? 'uitgespeeld' : 'klaar');
+  }
+  function finish() { stop(true); }
+
+  function setTempo(v) {
+    if (S.playing && audio.ctx) {
+      const t = audio.ctx.currentTime + 0.15;
+      const q = tToQ(t);
+      S.tempo = v; S.anchorQ = q; S.anchorT = t;
+    } else S.tempo = v;
+  }
+
+  /* ======================================================================
+   * 7. NOTENBEELD (OpenSheetMusicDisplay) + OVERLAY
+   * ==================================================================== */
+  let osmd = null;
+  const G = { rects: [], notes: new Map(), ready: false };
+
+  async function renderScore(xml) {
+    G.ready = false;
+    const status = $('#scoreStatus');
+    if (typeof opensheetmusicdisplay === 'undefined') {
+      status.textContent = 'Het notenschrift kon niet laden (geen internet?). Afspelen werkt wel.';
+      status.className = 'score-status err';
+      return;
+    }
+    status.textContent = 'Bladmuziek tekenen…'; status.className = 'score-status';
+    if (!osmd) {
+      osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay($('#osmd'), {
+        backend: 'svg', autoResize: false, drawTitle: true, drawSubtitle: false, drawComposer: true,
+        drawLyricist: false, drawPartNames: false, drawPartAbbreviations: false, drawCredits: true,
+        drawMeasureNumbers: true, drawMeasureNumbersOnlyAtSystemStart: true,
+        pageFormat: 'Endless', followCursor: false, autoBeam: false
+      });
+    }
+    await osmd.load(xml);
+    layout();
+    status.textContent = '';
+  }
+
+  function layout() {
+    if (!osmd || !osmd.Sheet) return;
+    const w = $('#scoreWrap').clientWidth;
+    osmd.zoom = Math.max(0.55, Math.min(1.1, w / 1000));
+    osmd.render();
+    mapGraphics();
+    if (S.current) highlight(S.current);
+  }
+
+  function mapGraphics() {
+    G.rects = []; G.notes = new Map();
+    const wrapBox = $('#scoreWrap').getBoundingClientRect();
+    const U = 10 * osmd.zoom;
+    const src = osmd.Sheet.SourceMeasures;
+    for (const row of osmd.GraphicSheet.MeasureList) {
+      const gm = row && row.find(Boolean);
+      if (!gm || !gm.parentSourceMeasure) continue;
+      const mi = src.indexOf(gm.parentSourceMeasure);
+      if (mi < 0) continue;
+      const p = gm.PositionAndShape;
+      G.rects[mi] = { x: p.AbsolutePosition.x * U, y: p.AbsolutePosition.y * U, w: p.Size.width * U, h: 4 * U, U };
+      const sm = S.score.measures[mi];
+      if (!sm) continue;
+      for (const se of gm.staffEntries || []) {
+        const oq = se.relInMeasureTimestamp.RealValue * 4;
+        const mine = sm.notes.filter((n) => !n.grace && Math.abs(n.q - oq) < 1e-3);
+        const gnotes = [];
+        (se.graphicalVoiceEntries || []).forEach((gve) => (gve.notes || []).forEach((gn) => gnotes.push(gn)));
+        mine.forEach((n, j) => {
+          const gn = gnotes[j];
+          let el = null;
+          try { el = gn && gn.getSVGGElement ? gn.getSVGGElement() : null; } catch (e) { el = null; }
+          let x = se.PositionAndShape.AbsolutePosition.x * U;
+          if (el) {
+            const b = el.getBoundingClientRect();
+            if (b.width) x = b.left - wrapBox.left + Math.min(b.width, 14 * osmd.zoom) / 2;
+          }
+          G.notes.set(mi + ':' + n.idx, { x, el });
+        });
+      }
+    }
+    // maten binnen een meermaatse rust delen het beeld van de eerste
+    for (let i = 0; i < S.score.measures.length; i++) if (!G.rects[i] && i > 0) G.rects[i] = G.rects[i - 1];
+    G.ready = true;
+  }
+
+  let lastEl = null, lastScrollY = null;
+  function highlight(e) {
+    if (!G.ready) return;
+    const r = G.rects[e.mi];
+    const hm = $('#hlMeasure'), hc = $('#hlCursor');
+    if (!r) return;
+    hm.style.display = 'block';
+    hm.style.left = r.x - 2 + 'px'; hm.style.top = r.y - 2.2 * r.U + 'px';
+    hm.style.width = r.w + 4 + 'px'; hm.style.height = r.h + 4.4 * r.U + 'px';
+    let pos = G.notes.get(e.mi + ':' + e.n.idx);
+    if (!pos && e.n.grace) {
+      const main = S.score.measures[e.mi].notes.find((n) => !n.grace && n.idx > e.n.idx);
+      pos = main && G.notes.get(e.mi + ':' + main.idx);
+    }
+    if (lastEl) lastEl.classList.remove('playing');
+    lastEl = null;
+    if (pos) {
+      hc.style.display = 'block';
+      hc.style.left = pos.x - 1.5 + 'px';
+      hc.style.top = r.y - 1.6 * r.U + 'px';
+      hc.style.height = r.h + 3.2 * r.U + 'px';
+      if (pos.el && !e.n.rest) { pos.el.classList.add('playing'); lastEl = pos.el; }
+    } else hc.style.display = 'none';
+    if (S.autoScroll && S.playing && lastScrollY !== r.y) {
+      lastScrollY = r.y;
+      const wrapTop = $('#scoreWrap').getBoundingClientRect().top + window.scrollY;
+      const trH = $('#transport').offsetHeight;
+      const target = wrapTop + r.y - (window.innerHeight - trH) * 0.35;
+      window.scrollTo({ top: Math.max(0, target), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    }
+  }
+  function clearHighlight() {
+    $('#hlMeasure').style.display = 'none';
+    $('#hlCursor').style.display = 'none';
+    if (lastEl) lastEl.classList.remove('playing');
+    lastEl = null; lastScrollY = null; S.current = null;
+  }
+
+  // tik op een maat -> spelen vanaf die maat
+  $('#scoreWrap').addEventListener('click', (ev) => {
+    if (!G.ready || !S.tl) return;
+    const box = $('#scoreWrap').getBoundingClientRect();
+    const x = ev.clientX - box.left, y = ev.clientY - box.top;
+    let hit = -1;
+    G.rects.forEach((r, i) => {
+      if (hit < 0 && r && x >= r.x && x <= r.x + r.w && y >= r.y - 3 * r.U && y <= r.y + r.h + 4 * r.U) hit = i;
+    });
+    if (hit < 0) return;
+    // eerste keer dat deze maat in de speelvolgorde zit (na de huidige positie als die er is)
+    let k = S.order.findIndex((o) => o.i === hit);
+    if (k < 0) { // maat wordt in deze modus niet gespeeld (bv. 1e volta zonder herhalingen)
+      flash(`Maat ${S.score.measures[hit].number} wordt zonder herhalingen overgeslagen`);
+      return;
+    }
+    stopSilently();
+    play(k);
+  });
+  function stopSilently() { S.playing = false; clearInterval(S.timer); if (audio.ctx) audio.stopAll(); S.vq = []; }
+
+  /* ======================================================================
+   * 8. LIVE MONITOR
+   * ==================================================================== */
+  function updateMonitor(e) {
+    const m = S.score.measures[e.mi];
+    $('#monMeasure').textContent = m.number;
+    const pass = $('#monPass');
+    if (e.dc) { pass.textContent = 'D.C.'; pass.className = 'tag dc'; }
+    else if (e.time > 1) { pass.textContent = `${e.time}e keer`; pass.className = 'tag rep'; }
+    else { pass.textContent = '1e keer'; pass.className = 'tag'; }
+    $('#monDyn').textContent = e.dyn;
+    $('#monSection').textContent = e.section || ' ';
+    const n = e.n;
+    if (n.rest) {
+      $('#monWritten').textContent = 'rust';
+      $('#monSounding').textContent = '–';
+      setValves(null);
+      $('#monFinger').textContent = 'rust';
+      return;
+    }
+    $('#monWritten').innerHTML = nameHTML(n.step, n.alter, n.octave);
+    const s = soundingSpelling(n, S.score.chromatic);
+    $('#monSounding').innerHTML = nameHTML(s.step, s.alter, s.octave);
+    const f = FINGER[n.midi];
+    setValves(f || null);
+    let txt = f ? (f.length ? f.join(' + ') : 'open') : 'buiten bereik';
+    if (SLIDE_HINT[n.midi]) txt += ' · ' + SLIDE_HINT[n.midi];
+    if (e.silent && !n.rest) txt += ' · (overgebonden)';
+    $('#monFinger').textContent = txt;
+  }
+  function setValves(list) {
+    document.querySelectorAll('.valve').forEach((v) => {
+      v.classList.toggle('down', !!list && list.includes(Number(v.dataset.v)));
+    });
+  }
+  function resetMonitor(label) {
+    $('#monMeasure').textContent = '–';
+    const p = $('#monPass'); p.textContent = label; p.className = 'tag';
+    $('#monWritten').textContent = '–'; $('#monSounding').textContent = '–';
+    $('#monFinger').textContent = 'greep'; $('#monDyn').textContent = '–';
+    setValves(null);
+    markSection(null);
+  }
+
+  function frame() {
+    if (S.playing && audio.ctx && S.vq.length) {
+      const now = audio.ctx.currentTime;
+      let last = null;
+      while (S.vq.length && S.vq[0].t <= now + 0.01) last = S.vq.shift();
+      if (last) {
+        S.current = last.e;
+        updateMonitor(last.e);
+        highlight(last.e);
+        markSection(last.e);
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+
+  /* ======================================================================
+   * 9. ONDERDELEN (uit de tekstaanwijzingen in het stuk: Marcia, Trio, ...)
+   * ==================================================================== */
+  let SECTIONS = [];
+  function buildSections() {
+    const nav = $('#sections');
+    nav.innerHTML = '';
+    SECTIONS = [];
+    S.score.measures.forEach((m) => m.dirs.forEach((d) => {
+      if (d.words && d.bold && d.placement !== 'below' && /^[A-Z]/.test(d.words) && !SECTIONS.some((s) => s.mi === m.index)) {
+        SECTIONS.push({ label: d.words, mi: m.index, k: S.order.findIndex((o) => o.i === m.index) });
+      }
+    }));
+    if (!SECTIONS.length || SECTIONS[0].mi !== 0) SECTIONS.unshift({ label: 'Begin', mi: 0, k: 0 });
+    const dcK = S.order.findIndex((o) => o.dc);
+    if (dcK >= 0) SECTIONS.push({ label: 'D.C.', mi: S.order[dcK].i, k: dcK, dc: true });
+    for (const s of SECTIONS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      const strong = document.createElement('b'); strong.textContent = s.label;
+      const span = document.createElement('span'); span.textContent = s.dc ? 'tot Fine' : `maat ${S.score.measures[s.mi].number}`;
+      b.append(strong, span);
+      b.addEventListener('click', () => { if (s.k < 0) return; stopSilently(); play(s.k); });
+      s.btn = b;
+      nav.append(b);
+    }
+  }
+  function markSection(e) {
+    let active = null;
+    if (e) {
+      if (e.dc) active = SECTIONS.find((s) => s.dc);
+      else for (const s of SECTIONS) if (!s.dc && s.k >= 0 && s.k <= e.k) active = s;
+    }
+    SECTIONS.forEach((s) => s.btn && s.btn.classList.toggle('on', s === active));
+  }
+
+  /* ======================================================================
+   * 10. STUKKEN LADEN
+   * ==================================================================== */
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* opslag niet beschikbaar */ } }
+  };
+  let PIECES = [];
+
+  async function loadPieceList() {
+    try {
+      const r = await fetch('pieces/pieces.json', { cache: 'no-cache' });
+      if (r.ok) PIECES = await r.json();
+    } catch (e) { PIECES = []; }
+    const own = store.get('eigenStukken', []);
+    own.forEach((p) => PIECES.push({ ...p, own: true }));
+    const sel = $('#pieceSelect');
+    sel.innerHTML = '';
+    PIECES.forEach((p) => {
+      const o = document.createElement('option');
+      o.value = p.id; o.textContent = p.title + (p.part ? ` · ${p.part}` : '') + (p.own ? ' (eigen)' : '');
+      sel.append(o);
+    });
+    if (!PIECES.length) {
+      const o = document.createElement('option'); o.textContent = 'Nog geen stukken'; sel.append(o);
+      $('#scoreStatus').textContent = 'Er staan nog geen stukken klaar. Open hieronder een MusicXML-bestand.';
+      document.querySelector('.more').open = true;
+    }
+  }
+
+  async function openPiece(id) {
+    const p = PIECES.find((x) => x.id === id) || PIECES[0];
+    if (!p) return;
+    stop();
+    try {
+      const xml = p.own ? p.xml : await (await fetch(p.file, { cache: 'no-cache' })).text();
+      S.score = parseScore(xml);
+      S.piece = p;
+      $('#pieceSelect').value = p.id;
+      $('#pieceTitle').textContent = S.score.title;
+      $('#pieceSub').textContent = [p.part || S.score.partName, S.score.composer].filter(Boolean).join(' · ');
+      document.title = `${S.score.title} · oefenspeler`;
+      const tempo = store.get('tempo:' + p.id, p.tempo || 100);
+      $('#rngTempo').value = tempo; $('#valTempo').textContent = tempo; S.tempo = tempo;
+      rebuild();
+      buildSections();
+      resetMonitor('klaar');
+      if (location.hash !== '#' + p.id && /^[a-z0-9-]+$/.test(p.id)) history.replaceState(null, '', '#' + p.id);
+      await renderScore(xml);
+    } catch (err) {
+      $('#scoreStatus').textContent = 'Dit stuk kon niet geladen worden: ' + err.message;
+      $('#scoreStatus').className = 'score-status err';
+    }
+  }
+
+  $('#fileInput').addEventListener('change', async (ev) => {
+    const f = ev.target.files[0];
+    if (!f) return;
+    const msg = $('#fileMsg');
+    try {
+      const xml = await f.text();
+      const sc = parseScore(xml);
+      const id = 'eigen-' + sc.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' + Date.now().toString(36);
+      const entry = { id, title: sc.title, part: sc.partName, tempo: 100, xml };
+      const own = store.get('eigenStukken', []);
+      own.push(entry);
+      store.set('eigenStukken', own);
+      PIECES.push({ ...entry, own: true });
+      const o = document.createElement('option'); o.value = id; o.textContent = `${sc.title} (eigen)`;
+      $('#pieceSelect').append(o);
+      msg.textContent = `"${sc.title}" is toegevoegd.`;
+      await openPiece(id);
+    } catch (err) {
+      msg.textContent = 'Dit bestand werkt niet: ' + err.message;
+    }
+    ev.target.value = '';
+  });
+
+  /* ======================================================================
+   * 11. BEDIENING
+   * ==================================================================== */
+  function setPlayUI(on) {
+    $('#btnPlay').classList.toggle('is-playing', on);
+    $('#lblPlay').textContent = on ? 'Pauze' : (S.evIdx > 0 ? 'Verder' : 'Speel');
+    $('#btnPlay').setAttribute('aria-label', on ? 'Pauzeren' : 'Afspelen');
+  }
+  let flashT = null;
+  function flash(t) {
+    const el = $('#audioStatus'); const prev = el.dataset.prev || el.textContent;
+    el.dataset.prev = prev; el.textContent = t;
+    clearTimeout(flashT); flashT = setTimeout(() => { el.textContent = el.dataset.prev; delete el.dataset.prev; }, 3500);
+  }
+
+  $('#btnPlay').addEventListener('click', () => (S.playing ? pause() : play()));
+  $('#btnStop').addEventListener('click', () => { stop(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+  $('#rngTempo').addEventListener('input', (e) => {
+    const v = parseInt(e.target.value, 10);
+    $('#valTempo').textContent = v; setTempo(v);
+    if (S.piece) store.set('tempo:' + S.piece.id, v);
+  });
+  $('#rngVol').addEventListener('input', (e) => {
+    const v = parseInt(e.target.value, 10);
+    $('#valVol').textContent = v; audio.setVolume(v / 100); store.set('volume', v);
+  });
+  $('#chkMetro').addEventListener('change', (e) => { S.metro = e.target.checked; store.set('metro', S.metro); });
+  $('#chkScroll').addEventListener('change', (e) => { S.autoScroll = e.target.checked; });
+  $('#chkRepeats').addEventListener('change', (e) => {
+    const wasPlaying = S.playing;
+    const curMi = S.current ? S.current.mi : 0;
+    if (wasPlaying) stopSilently();
+    S.repeats = e.target.checked;
+    rebuild(); buildSections();
+    let k = S.order.findIndex((o) => o.i >= curMi);
+    S.evIdx = 0;
+    if (wasPlaying) play(Math.max(0, k)); else setPlayUI(false);
+  });
+  $('#pieceSelect').addEventListener('change', (e) => openPiece(e.target.value));
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' && !/INPUT|SELECT|BUTTON|TEXTAREA/.test(e.target.tagName)) {
+      e.preventDefault(); S.playing ? pause() : play();
+    }
+  });
+  let rT = null, lastW = 0;
+  window.addEventListener('resize', () => {
+    clearTimeout(rT);
+    rT = setTimeout(() => { const w = $('#scoreWrap').clientWidth; if (w !== lastW) { lastW = w; layout(); } }, 200);
+  });
+  const setTrH = () => document.body.style.setProperty('--tr-h', $('#transport').offsetHeight + 'px');
+  new ResizeObserver(setTrH).observe($('#transport'));
+
+  // start
+  (async () => {
+    const vol = store.get('volume', 80);
+    $('#rngVol').value = vol; $('#valVol').textContent = vol; audio.volume = vol / 100;
+    S.metro = store.get('metro', false); $('#chkMetro').checked = S.metro;
+    await loadPieceList();
+    const fromHash = location.hash.slice(1);
+    if (PIECES.length) await openPiece(PIECES.some((p) => p.id === fromHash) ? fromHash : PIECES[0].id);
+    lastW = $('#scoreWrap').clientWidth;
+    requestAnimationFrame(frame);
+    // samples alvast laden (de audiocontext start pas bij de eerste tik)
+    try { audio.load(); } catch (e) { /* later opnieuw */ }
+  })();
+
+  // voor tests
+  window.__speler = { parseScore, buildOrder, buildTimeline, soundingSpelling, dutchName, S };
+}

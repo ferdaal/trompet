@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trompet oefenspeler</title>
+<meta name="theme-color" content="#7a1626">
+<meta name="robots" content="noindex, nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="top-in">
+    <div class="brand">
+      <svg class="bell" viewBox="0 0 64 40" aria-hidden="true"><path d="M2 22h30c7 0 13-5 22-16v30c-9-11-15-16-22-16H2z"/><path d="M12 22v8h14v-8M15 14v8M19 14v8M23 14v8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+      <div>
+        <h1 id="pieceTitle">Trompet oefenspeler</h1>
+        <p id="pieceSub" class="sub">Stuk laden…</p>
+      </div>
+    </div>
+    <label class="picker">
+      <span class="vh">Kies een stuk</span>
+      <select id="pieceSelect" aria-label="Kies een stuk"></select>
+    </label>
+  </div>
+</header>
+
+<main>
+  <section class="monitor" aria-live="off">
+    <div class="mon-cell">
+      <span class="lbl">Maat</span>
+      <strong id="monMeasure" class="big">–</strong>
+      <span id="monPass" class="tag">klaar</span>
+    </div>
+    <div class="mon-cell">
+      <span class="lbl">Je leest</span>
+      <strong id="monWritten" class="big">–</strong>
+      <span class="lbl small">klinkt als <b id="monSounding">–</b></span>
+    </div>
+    <div class="mon-cell valves-cell">
+      <div class="valves" id="valves" aria-label="Ventielen">
+        <div class="valve" data-v="1"><i></i><span>1</span></div>
+        <div class="valve" data-v="2"><i></i><span>2</span></div>
+        <div class="valve" data-v="3"><i></i><span>3</span></div>
+      </div>
+      <span id="monFinger" class="lbl small">greep</span>
+    </div>
+    <div class="mon-cell">
+      <span class="lbl">Sterkte</span>
+      <strong id="monDyn" class="big dyn">–</strong>
+      <span id="monSection" class="lbl small">–</span>
+    </div>
+  </section>
+
+  <nav class="sections" id="sections" aria-label="Spring naar onderdeel"></nav>
+
+  <section class="score-card">
+    <div id="scoreStatus" class="score-status">Bladmuziek laden…</div>
+    <div id="scoreWrap" class="score-wrap">
+      <div id="osmd"></div>
+      <div id="overlay" class="overlay" aria-hidden="true">
+        <div id="hlMeasure" class="hl-measure"></div>
+        <div id="hlCursor" class="hl-cursor"></div>
+      </div>
+    </div>
+    <p class="hint">Tik op een maat om vanaf daar te spelen.</p>
+  </section>
+
+  <details class="more">
+    <summary>Eigen stuk openen</summary>
+    <p>Exporteer een stuk uit MuseScore als <b>MusicXML (ongecomprimeerd, .musicxml)</b> en open het hier. Het blijft alleen op dit apparaat bewaard.</p>
+    <label class="filebtn">Bestand kiezen<input type="file" id="fileInput" accept=".musicxml,.xml,application/vnd.recordare.musicxml+xml,text/xml"></label>
+    <p id="fileMsg" class="small"></p>
+  </details>
+</main>
+
+<footer class="transport" id="transport">
+  <div class="tr-in">
+    <div class="tr-buttons">
+      <button id="btnPlay" class="btn primary" aria-label="Afspelen">
+        <svg viewBox="0 0 24 24" class="ico-play"><path d="M7 4.5v15l12-7.5z"/></svg>
+        <svg viewBox="0 0 24 24" class="ico-pause"><path d="M6 4h4.5v16H6zM13.5 4H18v16h-4.5z"/></svg>
+        <span id="lblPlay">Speel</span>
+      </button>
+      <button id="btnStop" class="btn" aria-label="Stop en terug naar begin">
+        <svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg><span>Stop</span>
+      </button>
+    </div>
+    <label class="slider">
+      <span class="lbl">Tempo <b id="valTempo">112</b></span>
+      <input type="range" id="rngTempo" min="40" max="140" step="2" value="112">
+    </label>
+    <label class="slider vol">
+      <span class="lbl">Volume <b id="valVol">80</b>%</span>
+      <input type="range" id="rngVol" min="0" max="100" value="80">
+    </label>
+    <div class="toggles">
+      <label class="tog"><input type="checkbox" id="chkMetro"><span>Metronoom</span></label>
+      <label class="tog"><input type="checkbox" id="chkRepeats" checked><span>Herhalingen &amp; D.C.</span></label>
+      <label class="tog"><input type="checkbox" id="chkScroll" checked><span>Meescrollen</span></label>
+    </div>
+    <p id="audioStatus" class="audio-status">Trompetgeluid nog niet geladen</p>
+  </div>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@1.9.9/build/opensheetmusicdisplay.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/soundfont-player@0.12.0/dist/soundfont-player.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
