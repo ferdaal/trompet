@@ -7,12 +7,13 @@ Per maat een string met tokens, gescheiden door spaties:
   DUR              s=16e  e=8e  q=kwart  h=half  w=hel  te=triool-8e  g=voorslag;  '.' = punt
   modifiers        >  accent        -  tenuto       ^  marcato      *  staccato
                    ~  overbinding naar volgende noot     !  voorteken tussen haakjes (herinnering)
-                   (  boog begint   )  boog eindigt   F  fermate      /  caesuur (//) na de noot
+                   (  boog begint   )  boog eindigt   F  fermate      /  caesuur (//) na de noot   ,  ademteken
+  RF               rust van een hele maat met fermate
   {..}             aanwijzing op die plek: {f} {mf} {pp} ... dynamiek, {<} crescendo, {>} decrescendo,
                    {|} einde haarspeld, elke andere tekst = cursieve tekst onder de balk ({rit.}, {cresc.})
 
 Opties per maat (keyword-argumenten van m()):
-  time=(3,4)  key=-1  words='Trio' (vet, boven)  italic='legato' (boven)  rehearsal='58'
+  time=(3,4)  key=-1  words='Trio' (vet, boven)  tempo=114 (metronoomgetal ♩=, ook voor afspelen)  italic='legato' (boven)  rehearsal='58'
   dyn='f'  below='rit.' (cursief onder de balk)  wedge='crescendo'|'diminuendo' (over de hele maat)  repeat_fwd  repeat_bwd
   ending=(1,'stop') (volta van één maat)  ending_start=1 + ending_end=(1,'stop') (volta over meer maten)  bar='light-light'|'light-heavy'  fine  dc  multirest=8  pickup (opmaat)
 """
@@ -23,7 +24,7 @@ DIV = 12
 DUR = {'s': (3, '16th'), 'e': (6, 'eighth'), 'q': (12, 'quarter'), 'h': (24, 'half'), 'w': (48, 'whole'),
        'te': (4, 'eighth'), 'g': (0, '16th')}
 DYNAMICS = {'ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'sf', 'sfz', 'fp'}
-TOK = re.compile(r'^(?P<p>r|[A-G](?:#|b)?\d):(?P<d>te|s|e|q|h|w|g)(?P<dot>\.?)(?P<mods>[>\-~^*()F/!]*)$')
+TOK = re.compile(r'^(?P<p>r|[A-G](?:#|b)?\d):(?P<d>te|s|e|q|h|w|g)(?P<dot>\.?)(?P<mods>[>\-~^*()F/!,]*)$')
 ACC_NAME = {1: 'sharp', -1: 'flat', 0: 'natural'}
 
 
@@ -52,8 +53,8 @@ class Piece:
         for raw in re.findall(r'\{[^}]*\}|\S+', s):
             if raw.startswith('{') and raw.endswith('}'):
                 out.append({'dir': raw[1:-1]}); continue
-            if raw == 'R':
-                out.append({'mr': True}); continue
+            if raw in ('R', 'RF'):
+                out.append({'mr': True, 'ferm': raw == 'RF'}); continue
             t = raw
             open_, close = t.startswith('['), t.endswith(']')
             t = t.strip('[]')
@@ -66,7 +67,7 @@ class Piece:
             n = {'rest': d['p'] == 'r', 'dur': d['d'], 'dot': bool(d['dot']), 'grp': grp, 'grace': d['d'] == 'g',
                  'acc': '>' in mods, 'ten': '-' in mods, 'marc': '^' in mods, 'stacc': '*' in mods,
                  'tie': '~' in mods, 'slur_start': '(' in mods, 'slur_stop': ')' in mods,
-                 'ferm': 'F' in mods, 'caes': '/' in mods, 'cautionary': '!' in mods}
+                 'ferm': 'F' in mods, 'caes': '/' in mods, 'cautionary': '!' in mods, 'breath': ',' in mods}
             if not n['rest']:
                 pm = re.match(r'([A-G])(#|b)?(\d)', d['p'])
                 n['step'], n['alter'], n['oct'] = pm.group(1), {'#': 1, 'b': -1, None: 0}[pm.group(2)], int(pm.group(3))
@@ -164,8 +165,13 @@ class Piece:
                 a(f'      <attributes><measure-style><multiple-rest>{o["multirest"]}</multiple-rest></measure-style></attributes>')
             if o.get('rehearsal'):
                 a(f'      <direction placement="above"><direction-type><rehearsal enclosure="square" font-weight="bold">{escape(o["rehearsal"])}</rehearsal></direction-type></direction>')
-            if o.get('words'):
-                a(f'      <direction placement="above"><direction-type><words font-weight="bold" font-size="12">{escape(o["words"])}</words></direction-type></direction>')
+            if o.get('words') or o.get('tempo'):
+                dt = f'<direction-type><words font-weight="bold" font-size="12">{escape(o["words"])}</words></direction-type>' if o.get('words') else ''
+                snd = ''
+                if o.get('tempo'):
+                    dt += f'<direction-type><metronome parentheses="no"><beat-unit>quarter</beat-unit><per-minute>{o["tempo"]}</per-minute></metronome></direction-type>'
+                    snd = f'<sound tempo="{o["tempo"]}"/>'
+                a(f'      <direction placement="above">{dt}{snd}</direction>')
             if o.get('italic'):
                 a(f'      <direction placement="above"><direction-type><words font-style="italic" font-weight="bold">{escape(o["italic"])}</words></direction-type></direction>')
             if o.get('dyn'):
@@ -181,7 +187,8 @@ class Piece:
                 if 'dir' in n:
                     a('      ' + self.direction(n['dir'])); continue
                 if n.get('mr'):
-                    a(f'      <note><rest measure="yes"/><duration>{measure_len}</duration></note>')
+                    ferm = '<notations><fermata type="upright"/></notations>' if n.get('ferm') else ''
+                    a(f'      <note><rest measure="yes"/><duration>{measure_len}</duration>{ferm}</note>')
                     total += measure_len; continue
                 d = self.duration(n)
                 total += d
@@ -221,7 +228,7 @@ class Piece:
                 if n['ferm']: nots.append('<fermata type="upright"/>')
                 arts = ''.join(['<accent/>' if n['acc'] else '', '<strong-accent type="down"/>' if n['marc'] else '',
                                 '<staccato/>' if n['stacc'] else '', '<tenuto/>' if n['ten'] else '',
-                                '<caesura/>' if n['caes'] else ''])
+                                '<caesura/>' if n['caes'] else '', '<breath-mark/>' if n['breath'] else ''])
                 if arts: nots.append(f'<articulations>{arts}</articulations>')
                 if nots: p.append('<notations>' + ''.join(nots) + '</notations>')
                 p.append('</note>')

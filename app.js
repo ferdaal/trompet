@@ -216,14 +216,32 @@
 
   // Alle tijden in de tijdlijn zijn in TELLEN (niet in kwartnoten), zodat het tempo altijd tellen per minuut is
   // en "Same Tempo" bij een wissel van 6/8 naar 2/4 klopt.
+  //
+  // Tempo: de schuifregelaar staat voor het eerste metronoomgetal van het stuk. Latere tempo's (bv. ♩=156)
+  // en rit. worden als verhouding toegepast: f = hoeveel keer langer een tel duurt dan bij het begintempo.
   function buildTimeline(score, order) {
     const events = [], beats = [], starts = [];
     let q = 0, dyn = 'mf', legato = false, section = '', slurOpen = false;
+    let refTempo = null;
+    for (const m of score.measures) { const d = m.dirs.find((x) => x.tempo); if (d) { refTempo = d.tempo; break; } }
+    let curTempo = refTempo, ritCount = -1;
     order.forEach((o, k) => {
       const m = score.measures[o.i];
       const bq = beatQ(m);
+      const carried = (o.carry || []).flatMap((i) => score.measures[i].dirs);
+      for (const d of carried) { if (d.dyn) dyn = d.dyn; if (d.words && d.bold && d.placement !== 'below' && /^[A-Z]/.test(d.words)) { legato = false; section = d.words; } }
+      for (const d of [...carried, ...m.dirs]) {
+        if (d.tempo) { curTempo = d.tempo; ritCount = -1; }
+        if (d.words) {
+          if (/\b(rit|rall)/i.test(d.words)) ritCount = Math.max(ritCount, 0);
+          else if (/a tempo/i.test(d.words) || (d.bold && d.placement !== 'below' && /^[A-Z]/.test(d.words))) ritCount = -1;
+        }
+      }
+      const rit = ritCount >= 0 ? Math.min(1.6, 1.12 + 0.13 * ritCount) : 1;
+      if (ritCount >= 0) ritCount++;
+      const f = (refTempo && curTempo ? refTempo / curTempo : 1) * rit;
       starts.push(q);
-      for (let b = 0; b * bq < m.length - EPS; b++) beats.push({ q: q + b, down: b === 0 });
+      for (let b = 0; b * bq < m.length - EPS; b++) beats.push({ q: q + b * f, down: b === 0 });
       const dirs = m.dirs.slice().sort((a, b) => a.q - b.q);
       let di = 0;
       const applyDirs = (upto) => {
@@ -243,14 +261,14 @@
         if (n.slurStart) slurOpen = true;
         const connected = slurOpen && !n.slurStop;
         if (n.slurStop) slurOpen = false;
-        const e = { q: q + n.q / bq, dur: n.dur / bq, soundDur: n.dur / bq, n, mi: o.i, k, dyn, legato: legato || connected, section, dc: o.dc, time: o.time, silent: n.rest };
+        const e = { q: q + n.q / bq * f, dur: n.dur / bq * f, soundDur: n.dur / bq * f, f, n, mi: o.i, k, dyn, legato: legato || connected, section, dc: o.dc, time: o.time, silent: n.rest };
         if (n.grace) { graceRun.push(e); continue; }
         graceRun.forEach((g, j) => { g.q = e.q - (graceRun.length - j) * GRACE_Q / bq; g.dur = g.soundDur = GRACE_Q / bq; events.push(g); });
         graceRun = [];
         events.push(e);
       }
       applyDirs(Infinity);
-      q += m.length / bq;
+      q += m.length / bq * f;
     });
     // overbindingen samenvoegen tot één lange toon
     let lastSounding = null;
@@ -265,7 +283,7 @@
       }
       lastSounding = e;
     }
-    return { events, beats, starts, totalQ: q };
+    return { events, beats, starts, totalQ: q, hasTempo: !!refTempo };
   }
 
   /* ======================================================================
@@ -444,7 +462,12 @@
       let j = k;
       while (j + 1 < order.length && restOnly(measures[order[j + 1].i]) && order[j + 1].i === order[j].i + 1) j++;
       const run = order.slice(k, j + 1);
-      out.push(...(run.length >= 4 ? run.slice(-2) : run));
+      if (run.length >= 4) {
+        // de weggelaten maten geven hun aanwijzingen (tempo, sterkte, tekst) door aan de eerste maat die blijft
+        const kept = run.slice(-2).map((o) => ({ ...o }));
+        kept[0].carry = run.slice(0, -2).map((o) => o.i);
+        out.push(...kept);
+      } else out.push(...run);
       k = j + 1;
     }
     return out;
@@ -835,7 +858,7 @@
     else { pass.textContent = '1e keer'; pass.className = 'tag'; }
     $('#monDyn').textContent = e.dyn;
     $('#monDynSmall').textContent = e.dyn;
-    $('#monSection').textContent = e.section || ' ';
+    $('#monSection').textContent = (e.section || ' ') + (S.tl && S.tl.hasTempo ? ` · ♩=${Math.round(S.tempo / e.f)}` : '');
     if (e !== lastShown) S.peek = false; // spieken geldt voor één noot
     lastShown = e;
     applyFingerVisibility();

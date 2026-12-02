@@ -19,5 +19,12 @@
     "part": "Part 3 in Bes",
     "file": "pieces/disney-on-parade-part3.musicxml",
     "tempo": 120
+  },
+  {
+    "id": "danza-fiera",
+    "title": "Danza Fiera",
+    "part": "Trumpet (Bb) 2",
+    "file": "pieces/danza-fiera-trompet-2.musicxml",
+    "tempo": 114
   }
 ]
