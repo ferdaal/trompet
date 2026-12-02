@@ -11,7 +11,7 @@
  */
 'use strict';
 {
-  const APP_VERSION = '2026-12-02.1'; // gelijk aan VERSION in sw.js (tools/bump_version.py)
+  const APP_VERSION = '2026-12-02.2'; // gelijk aan VERSION in sw.js (tools/bump_version.py)
   const $ = (s) => document.querySelector(s);
   const EPS = 1e-6;
 
@@ -507,6 +507,23 @@
     if (S.evIdx >= events.length && now > qToT(S.tl.totalQ) + 0.2) finish();
   }
 
+  // Scherm aan laten tijdens spelen en pauze (pauze = rustig naar de noot kijken); los bij Stop of einde.
+  // Android/Chrome laat de vergrendeling zelf los als de app naar de achtergrond gaat: bij terugkomen opnieuw vragen.
+  let wakeLock = null, wantAwake = false;
+  async function keepAwake(on) {
+    wantAwake = on;
+    if (!('wakeLock' in navigator)) return;
+    try {
+      if (on && !wakeLock && document.visibilityState === 'visible') {
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', () => { wakeLock = null; });
+      } else if (!on && wakeLock) {
+        const w = wakeLock; wakeLock = null; await w.release();
+      }
+    } catch (e) { wakeLock = null; /* bv. batterijbesparing: dan gaat het scherm gewoon uit zoals normaal */ }
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && wantAwake) keepAwake(true); });
+
   async function play(fromOrderIdx) {
     if (!S.tl) return;
     // aangewezen noot -> spelen vanaf het begin van die maat
@@ -531,6 +548,7 @@
     S.anchorT = audio.ctx.currentTime + 0.12;
     S.vq = [];
     S.playing = true;
+    keepAwake(true);
     clearInterval(S.timer);
     S.timer = setInterval(schedule, 25);
     schedule();
@@ -554,6 +572,7 @@
 
   function stop(done) {
     S.playing = false;
+    keepAwake(false);
     clearInterval(S.timer);
     if (audio.ctx) audio.stopAll();
     S.evIdx = 0; S.vq = []; S.sel = null;
