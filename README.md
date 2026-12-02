@@ -13,3 +13,11 @@ ventielstand per noot, herhalingen / volta's / D.C. al Fine, tempo en metronoom.
 Bladmuziek wordt getekend met [OpenSheetMusicDisplay](https://opensheetmusicdisplay.org), geluid via [soundfont-player](https://github.com/danigb/soundfont-player).
 
 De bladmuziek in `pieces/` is uitsluitend bedoeld voor eigen studiegebruik; het auteursrecht ligt bij de uitgever.
+
+## Offline (installeerbare webapp)
+- `sw.js` bewaart de app, de bibliotheken, het trompetgeluid en alle stukken op het toestel.
+- **Bij elke publicatie** `python3 tools/bump_version.py` draaien. Telefoons zien de nieuwe versie bij het openen met
+  internet, downloaden alles op de achtergrond en tonen "Nieuwe versie beschikbaar".
+- Externe bestanden (OSMD, soundfont-player, trompetklanken, lettertypes) staan in `vendor/` en worden opgehaald door
+  `.github/workflows/vendor.yml` (vaste versies; alleen opnieuw draaien bij een bewuste upgrade).
+- Android: Chrome-menu → *App installeren* (of de knop onder Instellingen).

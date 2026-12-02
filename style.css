@@ -1,3 +1,8 @@
+/* Lettertypes staan in vendor/fonts (via .github/workflows/vendor.yml); zonder die bestanden valt hij terug op systeemletters */
+@font-face{font-family:"Atkinson Hyperlegible";font-weight:400;font-display:swap;src:url(vendor/fonts/atkinson-hyperlegible-400.woff2) format("woff2")}
+@font-face{font-family:"Atkinson Hyperlegible";font-weight:700;font-display:swap;src:url(vendor/fonts/atkinson-hyperlegible-700.woff2) format("woff2")}
+@font-face{font-family:"Fraunces";font-weight:600;font-display:swap;src:url(vendor/fonts/fraunces-600.woff2) format("woff2")}
+@font-face{font-family:"Fraunces";font-weight:800;font-display:swap;src:url(vendor/fonts/fraunces-800.woff2) format("woff2")}
 /*
   VOICE   rustig, duidelijk, voor een jonge muzikant die zelfstandig noten leest
   IDEE    een lessenaar in de repetitiezaal: rood fluweel boven, wit notenblad, koperen ventielen
@@ -168,3 +173,9 @@ input[type=range]{width:100%;accent-color:var(--velvet);height:28px}
 .ctx-btn{min-height:40px;padding:0 14px;border-radius:10px;border:1px solid #0f766e;background:#fff;color:#0f766e;font-weight:700;cursor:pointer;white-space:nowrap}
 .ctx-btn.hot{background:#fff4e0;border-color:#d97706;color:#8a5a06}
 .ctx-btn[aria-pressed=true]{background:#0f766e;color:#fff}
+
+/* ---------- update-melding ---------- */
+.upd{position:sticky;top:0;z-index:30;display:flex;justify-content:center;align-items:center;gap:12px;padding:8px 12px;background:#0f766e;color:#fff;font-weight:700}
+.upd[hidden]{display:none}
+.upd button{min-height:36px;padding:0 14px;border-radius:9px;border:0;background:#fff;color:#0f766e;font-weight:700;cursor:pointer}
+.ok{color:#0f766e;font-weight:700}

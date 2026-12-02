@@ -11,6 +11,7 @@
  */
 'use strict';
 {
+  const APP_VERSION = '2026-12-02.1'; // gelijk aan VERSION in sw.js (tools/bump_version.py)
   const $ = (s) => document.querySelector(s);
   const EPS = 1e-6;
 
@@ -370,10 +371,12 @@
       if (this.loading) return this.loading;
       const status = (t) => { $('#audioStatus').textContent = t; };
       status('Trompetgeluid laden…');
-      const tryFont = (font) => Soundfont.instrument(this.ctx, 'trumpet', { soundfont: font, destination: this.master });
+      const tryFont = (font) => Soundfont.instrument(this.ctx, 'trumpet', font === 'lokaal'
+        ? { destination: this.master, nameToUrl: () => 'vendor/trumpet-mp3.js' }
+        : { soundfont: font, destination: this.master });
       this.loading = (async () => {
         if (typeof Soundfont === 'undefined') { status('Trompetgeluid niet beschikbaar: eenvoudige klank gebruikt'); return; }
-        for (const font of ['MusyngKite', 'FluidR3_GM']) {
+        for (const font of ['lokaal', 'MusyngKite', 'FluidR3_GM']) {
           try { this.inst = await tryFont(font); status('Trompetgeluid geladen · klinkt als Bes-trompet, een hele toon lager dan genoteerd'); return; } catch (e) { /* volgende proberen */ }
         }
         status('Trompetgeluid kon niet laden: eenvoudige klank gebruikt');
@@ -1151,14 +1154,75 @@
     S.shortRests = store.get('kortRust', true); $('#chkShortRests').checked = S.shortRests;
     S.limit = store.get('hoogsteNoot', null); $('#selLimit').value = S.limit === null ? '' : String(S.limit);
     S.autoScroll = store.get('scroll', true); $('#chkScroll').checked = S.autoScroll;
+    await window.__libs;
     await loadPieceList();
     const fromHash = location.hash.slice(1);
     if (PIECES.length) await openPiece(PIECES.some((p) => p.id === fromHash) ? fromHash : PIECES[0].id);
     lastW = $('#scoreWrap').clientWidth;
     requestAnimationFrame(frame);
+    updateOfflineInfo();
     // samples alvast laden (de audiocontext start pas bij de eerste tik)
     try { audio.load(); } catch (e) { /* later opnieuw */ }
   })();
+
+  /* ======================================================================
+   * 12. OFFLINE (service worker), UPDATES EN INSTALLEREN
+   * ==================================================================== */
+  async function updateOfflineInfo() {
+    const el = $('#offlineInfo');
+    const n = PIECES.filter((p) => !p.own).length;
+    const head = `Versie ${APP_VERSION} · ${n} ${n === 1 ? 'stuk' : 'stukken'}`;
+    if (!('serviceWorker' in navigator) || !window.caches) { el.textContent = head + ' · deze browser kan niet offline'; return; }
+    try {
+      const cache = await caches.open('trompet-' + APP_VERSION);
+      const need = ['index.html', 'app.js', 'style.css', 'vendor/opensheetmusicdisplay.min.js', 'vendor/soundfont-player.min.js',
+        'vendor/trumpet-mp3.js', ...PIECES.filter((p) => !p.own).map((p) => p.file)];
+      const have = await Promise.all(need.map((u) => cache.match(u, { ignoreSearch: true })));
+      const missing = have.filter((x) => !x).length;
+      el.innerHTML = '';
+      el.append(head + ' · ');
+      const s = document.createElement('span');
+      if (!missing) { s.className = 'ok'; s.textContent = '✓ alles staat op dit apparaat, werkt zonder internet'; }
+      else s.textContent = `nog niet alles opgeslagen (${missing} ${missing === 1 ? 'bestand' : 'bestanden'}); open de app een keer met internet`;
+      el.append(s);
+    } catch (e) { el.textContent = head; }
+  }
+
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js').then((reg) => {
+      const showUpdate = () => { $('#updBar').hidden = false; };
+      const watch = (w) => w && w.addEventListener('statechange', () => {
+        if (w.state === 'installed' && navigator.serviceWorker.controller) showUpdate();
+        if (w.state === 'activated') updateOfflineInfo();
+      });
+      if (reg.waiting && navigator.serviceWorker.controller) showUpdate();
+      watch(reg.installing);
+      reg.addEventListener('updatefound', () => watch(reg.installing));
+      $('#btnUpdate').addEventListener('click', () => {
+        if (reg.waiting) reg.waiting.postMessage('SKIP_WAITING'); else location.reload();
+      });
+      // bij openen (en terugkeren naar de app) met internet: nieuwe versie zoeken
+      const check = () => { if (navigator.onLine) reg.update().catch(() => {}); };
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+      window.addEventListener('online', check);
+    }).catch(() => updateOfflineInfo());
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController) location.reload(); else updateOfflineInfo();
+    });
+    navigator.serviceWorker.ready.then(() => setTimeout(updateOfflineInfo, 500));
+  }
+
+  // Android/Chrome: eigen knop "Installeer als app"
+  let installEvt = null;
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; $('#btnInstall').hidden = false; });
+  $('#btnInstall').addEventListener('click', async () => {
+    if (!installEvt) return;
+    installEvt.prompt();
+    await installEvt.userChoice.catch(() => {});
+    installEvt = null; $('#btnInstall').hidden = true;
+  });
+  window.addEventListener('appinstalled', () => { $('#btnInstall').hidden = true; });
 
   // voor tests
   window.__speler = { parseScore, buildOrder, buildTimeline, soundingSpelling, dutchName, S };
