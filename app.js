@@ -316,7 +316,7 @@
       this.loading = (async () => {
         if (typeof Soundfont === 'undefined') { status('Trompetgeluid niet beschikbaar: eenvoudige klank gebruikt'); return; }
         for (const font of ['MusyngKite', 'FluidR3_GM']) {
-          try { this.inst = await tryFont(font); status('Trompetgeluid geladen · klinkt zoals een Bes-trompet (een hele toon lager dan genoteerd)'); return; } catch (e) { /* volgende proberen */ }
+          try { this.inst = await tryFont(font); status('Trompetgeluid geladen · klinkt als Bes-trompet, een hele toon lager dan genoteerd'); return; } catch (e) { /* volgende proberen */ }
         }
         status('Trompetgeluid kon niet laden: eenvoudige klank gebruikt');
       })();

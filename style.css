@@ -107,6 +107,10 @@ input[type=range]{width:100%;accent-color:var(--velvet);height:28px}
   .btn.primary{min-width:96px}
   #btnStop span{display:none}
   .score-card{border-radius:12px;padding:2px 0 8px}
-  .tog{font-size:13px}
+  .tog{font-size:13px;min-height:32px}
+  .toggles{gap:4px 12px;flex-wrap:nowrap}
+  .opt{display:none}
+  .audio-status{font-size:11px}
+  .tr-in{gap:6px 12px;padding-top:8px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
