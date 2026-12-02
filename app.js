@@ -46,6 +46,7 @@
       if (mEl.nodeName !== 'measure') continue;
       const m = {
         index: measures.length, number: mEl.getAttribute('number') || String(measures.length + 1),
+        pickup: mEl.getAttribute('implicit') === 'yes',
         notes: [], dirs: [], length: 0, beats, beatType, fifths,
         repeatForward: false, repeatBackward: false, repeatTimes: 2,
         endingStart: null, endingStop: null, fine: false, dacapo: false,
@@ -80,6 +81,8 @@
             const placement = el.getAttribute('placement') || '';
             const dyn = el.querySelector('direction-type > dynamics > *');
             if (dyn) m.dirs.push({ q, dyn: dyn.nodeName });
+            const reh = el.querySelector('direction-type > rehearsal');
+            if (reh && reh.textContent.trim()) m.dirs.push({ q, rehearsal: reh.textContent.trim() });
             el.querySelectorAll('direction-type > words').forEach((w) => {
               const txt = w.textContent.trim();
               if (txt) m.dirs.push({ q, words: txt, placement, bold: w.getAttribute('font-weight') === 'bold' });
@@ -126,7 +129,8 @@
               tieStart: !!el.querySelector('tie[type="start"]'),
               tieStop: !!el.querySelector('tie[type="stop"]'),
               slurStart: !!el.querySelector('notations > slur[type="start"]'),
-              slurStop: !!el.querySelector('notations > slur[type="stop"]')
+              slurStop: !!el.querySelector('notations > slur[type="stop"]'),
+              fermata: !!el.querySelector('notations > fermata')
             };
             if (!rest) {
               n.step = childText(el, 'pitch > step');
@@ -209,7 +213,7 @@
 
   function buildTimeline(score, order) {
     const events = [], beats = [], starts = [];
-    let q = 0, dyn = 'mf', legato = false, section = '';
+    let q = 0, dyn = 'mf', legato = false, section = '', slurOpen = false;
     order.forEach((o, k) => {
       const m = score.measures[o.i];
       starts.push(q);
@@ -230,7 +234,11 @@
       let graceRun = [];
       for (const n of m.notes) {
         applyDirs(n.q);
-        const e = { q: q + n.q, dur: n.dur, soundDur: n.dur, n, mi: o.i, k, dyn, legato, section, dc: o.dc, time: o.time, silent: n.rest };
+        // binnen een boog: noten aan elkaar spelen (behalve de laatste van de boog)
+        if (n.slurStart) slurOpen = true;
+        const connected = slurOpen && !n.slurStop;
+        if (n.slurStop) slurOpen = false;
+        const e = { q: q + n.q, dur: n.dur, soundDur: n.dur, n, mi: o.i, k, dyn, legato: legato || connected, section, dc: o.dc, time: o.time, silent: n.rest };
         if (n.grace) { graceRun.push(e); continue; }
         graceRun.forEach((g, j) => { g.q = e.q - (graceRun.length - j) * GRACE_Q; g.dur = g.soundDur = GRACE_Q; events.push(g); });
         graceRun = [];
@@ -414,14 +422,30 @@
     score: null, piece: null, order: [], tl: null,
     playing: false, tempo: 112, metro: false, repeats: true, autoScroll: true,
     evIdx: 0, beatIdx: 0, anchorT: 0, anchorQ: 0, timer: null, vq: [], current: null,
-    sel: null, showFinger: true, peek: false
+    sel: null, showFinger: true, peek: false, shortRests: true
   };
   const spb = () => 60 / S.tempo;
   const qToT = (q) => S.anchorT + (q - S.anchorQ) * spb();
   const tToQ = (t) => S.anchorQ + (t - S.anchorT) / spb();
 
+  // rustmaten (alleen rusten) in reeksen van 4 of meer: alleen de laatste 2 houden, om in te tellen
+  const restOnly = (m) => m.notes.length > 0 && m.notes.every((n) => n.rest);
+  function shortenRests(order, measures) {
+    const out = [];
+    let k = 0;
+    while (k < order.length) {
+      if (!restOnly(measures[order[k].i])) { out.push(order[k++]); continue; }
+      let j = k;
+      while (j + 1 < order.length && restOnly(measures[order[j + 1].i]) && order[j + 1].i === order[j].i + 1) j++;
+      const run = order.slice(k, j + 1);
+      out.push(...(run.length >= 4 ? run.slice(-2) : run));
+      k = j + 1;
+    }
+    return out;
+  }
   function rebuild() {
     S.order = buildOrder(S.score.measures, S.repeats);
+    if (S.shortRests) S.order = shortenRests(S.order, S.score.measures);
     S.tl = buildTimeline(S.score, S.order);
   }
 
@@ -436,6 +460,7 @@
         if (e.n.accent) gain *= 1.22;
         let len = e.soundDur * spb();
         if (e.n.grace) len = Math.min(len, 0.09);
+        else if (e.n.fermata) len *= 1.8;
         else if (e.n.staccato) len *= 0.5;
         else if (e.legato || e.n.tenuto || e.n.tieStart) len *= 1.0;
         else len *= e.n.accent ? 0.82 : 0.9;
@@ -695,7 +720,7 @@
   let lastShown = null;
   function updateMonitor(e) {
     const m = S.score.measures[e.mi];
-    $('#monMeasure').textContent = m.number;
+    $('#monMeasure').textContent = m.pickup ? 'opmaat' : m.number;
     const pass = $('#monPass');
     if (e.dc) { pass.textContent = 'D.C.'; pass.className = 'tag dc'; }
     else if (e.time > 1) { pass.textContent = `${e.time}e keer`; pass.className = 'tag rep'; }
@@ -766,22 +791,37 @@
     const nav = $('#sections');
     nav.innerHTML = '';
     SECTIONS = [];
+    const byMeasure = new Map();
     S.score.measures.forEach((m) => m.dirs.forEach((d) => {
-      if (d.words && d.bold && d.placement !== 'below' && /^[A-Z]/.test(d.words) && !SECTIONS.some((s) => s.mi === m.index)) {
-        SECTIONS.push({ label: d.words, mi: m.index, k: S.order.findIndex((o) => o.i === m.index) });
-      }
+      const isWord = d.words && d.bold && d.placement !== 'below' && /^[A-Z]/.test(d.words);
+      if (!isWord && !d.rehearsal) return;
+      const s = byMeasure.get(m.index) || { mi: m.index, words: '', reh: '' };
+      if (isWord && !s.words) s.words = d.words;
+      if (d.rehearsal) s.reh = d.rehearsal;
+      byMeasure.set(m.index, s);
     }));
-    if (!SECTIONS.length || SECTIONS[0].mi !== 0) SECTIONS.unshift({ label: 'Begin', mi: 0, k: 0 });
+    for (const s of [...byMeasure.values()].sort((x, y) => x.mi - y.mi)) {
+      let k = S.order.findIndex((o) => o.i === s.mi);
+      if (k < 0 && !SECTIONS.length && s.mi <= S.order[0].i) k = 0; // eerste aanwijzing valt in ingekorte beginrust
+      if (k < 0) continue;                               // valt in een ingekorte rust: geen knop
+      SECTIONS.push({ ...s, k });
+    }
+    if (!SECTIONS.length || SECTIONS[0].k !== 0) SECTIONS.unshift({ mi: 0, k: 0, words: 'Begin', reh: '' });
     const dcK = S.order.findIndex((o) => o.dc);
-    if (dcK >= 0) SECTIONS.push({ label: 'D.C.', mi: S.order[dcK].i, k: dcK, dc: true });
+    if (dcK >= 0) SECTIONS.push({ mi: S.order[dcK].i, k: dcK, words: 'D.C.', reh: '', dc: true });
     for (const s of SECTIONS) {
       const b = document.createElement('button');
       b.type = 'button';
-      const strong = document.createElement('b'); strong.textContent = s.label;
-      const span = document.createElement('span'); span.textContent = s.dc ? 'tot Fine' : `maat ${S.score.measures[s.mi].number}`;
-      b.append(strong, span);
+      if (s.reh) { const r = document.createElement('i'); r.className = 'reh'; r.textContent = s.reh; b.append(r); }
+      if (s.words) { const w = document.createElement('b'); w.textContent = s.words; b.append(w); }
+      const m = S.score.measures[s.mi];
+      if (!s.reh) {
+        const span = document.createElement('span');
+        span.textContent = s.dc ? 'tot Fine' : (s.k === 0 ? '' : `maat ${m.number}`);
+        if (span.textContent) b.append(span);
+      }
+      b.title = s.dc ? 'Da capo: vanaf het begin tot Fine' : `Naar maat ${m.number}`;
       b.addEventListener('click', () => {
-        if (s.k < 0) return;
         const e = S.tl.events.find((x) => x.k === s.k && !x.n.grace);
         if (e) selectEvent(e, true);
       });
@@ -907,7 +947,13 @@
     $('#valVol').textContent = v; audio.setVolume(v / 100); store.set('volume', v);
   });
   $('#chkMetro').addEventListener('change', (e) => { S.metro = e.target.checked; store.set('metro', S.metro); });
-  $('#chkScroll').addEventListener('change', (e) => { S.autoScroll = e.target.checked; });
+  $('#chkScroll').addEventListener('change', (e) => { S.autoScroll = e.target.checked; store.set('scroll', S.autoScroll); });
+  $('#chkShortRests').addEventListener('change', (e) => {
+    S.shortRests = e.target.checked; store.set('kortRust', S.shortRests);
+    if (!S.score) return;
+    stopSilently(); S.sel = null; S.evIdx = 0; clearHighlight();
+    rebuild(); buildSections(); resetMonitor('klaar'); setPlayUI(false);
+  });
   $('#chkFinger').addEventListener('change', (e) => {
     S.showFinger = e.target.checked; S.peek = false; store.set('grepen', S.showFinger); applyFingerVisibility();
   });
@@ -924,6 +970,10 @@
     if (wasPlaying) play(Math.max(0, k)); else setPlayUI(false);
   });
   $('#pieceSelect').addEventListener('change', (e) => openPiece(e.target.value));
+  window.addEventListener('hashchange', () => {
+    const id = location.hash.slice(1);
+    if (id && S.piece && id !== S.piece.id && PIECES.some((p) => p.id === id)) openPiece(id);
+  });
   window.addEventListener('keydown', (e) => {
     if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
     if (e.code === 'Space') { if (e.target.tagName === 'BUTTON') return; e.preventDefault(); S.playing ? pause() : play(); }
@@ -944,6 +994,8 @@
     $('#rngVol').value = vol; $('#valVol').textContent = vol; audio.volume = vol / 100;
     S.metro = store.get('metro', false); $('#chkMetro').checked = S.metro;
     S.showFinger = store.get('grepen', true); $('#chkFinger').checked = S.showFinger; applyFingerVisibility();
+    S.shortRests = store.get('kortRust', true); $('#chkShortRests').checked = S.shortRests;
+    S.autoScroll = store.get('scroll', true); $('#chkScroll').checked = S.autoScroll;
     await loadPieceList();
     const fromHash = location.hash.slice(1);
     if (PIECES.length) await openPiece(PIECES.some((p) => p.id === fromHash) ? fromHash : PIECES[0].id);

@@ -5,5 +5,12 @@
     "part": "2e Trompet in Bes",
     "file": "pieces/eurovisie-mars-2e-trompet.musicxml",
     "tempo": 112
+  },
+  {
+    "id": "harry-potter",
+    "title": "Highlights from Harry Potter",
+    "part": "2e Trompet in Bes",
+    "file": "pieces/harry-potter-2e-trompet.musicxml",
+    "tempo": 120
   }
 ]

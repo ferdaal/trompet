@@ -76,6 +76,8 @@ main{max-width:1240px;margin:0 auto;padding:14px max(4vw,12px) 0;display:grid;ga
 .sections button span{color:var(--muted);font-size:13px;margin-left:6px}
 .sections button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
 .sections button.on span{color:#d8d4cd}
+.sections .reh{font-style:normal;font-weight:700;border:1.5px solid currentColor;border-radius:4px;padding:0 5px;margin-right:6px;font-size:14px}
+.sections button b+span,.sections .reh+span{margin-left:6px}
 .sections button:focus-visible{outline:3px solid var(--brass);outline-offset:2px}
 
 /* ---------- notenblad ---------- */
@@ -94,7 +96,12 @@ main{max-width:1240px;margin:0 auto;padding:14px max(4vw,12px) 0;display:grid;ga
 .hint{margin:4px 12px 0;color:var(--muted);font-size:13px}
 
 .more{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin-bottom:8px}
-.more summary{cursor:pointer;font-weight:700;min-height:28px}
+.more summary{cursor:pointer;font-weight:700;min-height:32px;display:flex;align-items:center}
+.set-list{display:grid;gap:12px;padding:8px 0 4px}
+.set{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
+.set input[type=checkbox]{width:22px;height:22px;margin-top:2px;accent-color:var(--velvet);flex:none}
+.set .small{color:var(--muted)}
+.filebtn{margin-top:6px}
 .filebtn{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:10px;background:var(--ink);color:#fff;cursor:pointer}
 .filebtn input{display:none}
 
@@ -141,6 +148,8 @@ input[type=range]{width:100%;accent-color:var(--velvet);height:28px}
   #btnStop span{display:none}
   .score-card{border-radius:12px;padding:2px 0 8px}
   .tog{font-size:13px;min-height:32px}
+  .sections{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -12px;padding:0 12px 2px}
+  .sections button{flex:none}
   .toggles{gap:4px 12px;flex-wrap:nowrap}
   .opt{display:none}
   .audio-status{font-size:11px}
