@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 
@@ -80,6 +80,12 @@
   <details class="more" id="settings">
     <summary>Instellingen</summary>
     <div class="set-list">
+      <div class="set">
+        <span><b>Mijn hoogste noot</b><br><span class="small">Noten daarboven worden oranje, in alle stukken. Tik een noot aan om die maat een octaaf lager te spelen.</span><br>
+        <select id="selLimit" class="limit-select" aria-label="Mijn hoogste noot"><option value="">Uit</option></select>
+        <span id="limitInfo" class="small limit-info"></span><br>
+        <button type="button" id="btnResetLower" class="linkbtn" hidden></button></span>
+      </div>
       <label class="set"><input type="checkbox" id="chkShortRests" checked>
         <span><b>Lange rusten inkorten</b><br><span class="small">Rust van 4 maten of meer wordt 2 maten, genoeg om in te tellen.</span></span></label>
       <label class="set"><input type="checkbox" id="chkScroll" checked>
@@ -94,6 +100,10 @@
 </main>
 
 <footer class="transport" id="transport">
+  <div class="ctx" id="ctxBar" hidden>
+    <span id="ctxTxt"></span>
+    <button type="button" id="btnLower" class="ctx-btn" aria-pressed="false">Octaaf lager</button>
+  </div>
   <div class="tr-in">
     <div class="tr-buttons">
       <button id="btnPlay" class="btn primary" aria-label="Afspelen">
@@ -123,6 +133,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@1.9.9/build/opensheetmusicdisplay.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/soundfont-player@0.12.0/dist/soundfont-player.min.js"></script>
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

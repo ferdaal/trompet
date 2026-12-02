@@ -89,6 +89,8 @@ main{max-width:1240px;margin:0 auto;padding:14px max(4vw,12px) 0;display:grid;ga
 .overlay{position:absolute;inset:0;pointer-events:none}
 .hl-measure{position:absolute;border-radius:6px;background:#c99a2e22;outline:2px solid #c99a2e66;display:none}
 .hl-cursor{position:absolute;width:3px;border-radius:2px;background:var(--play);opacity:.85;display:none;transition:left .05s linear}
+.too-high path,.too-high ellipse{fill:#d97706!important;stroke:#d97706!important}
+.lowered path,.lowered ellipse{fill:#0f766e!important;stroke:#0f766e!important}
 .playing path,.playing ellipse{fill:var(--play)!important;stroke:var(--play)!important}
 .selected path,.selected ellipse{fill:#1d4ed8!important;stroke:#1d4ed8!important}
 .hl-cursor.sel{background:#1d4ed8}
@@ -156,3 +158,13 @@ input[type=range]{width:100%;accent-color:var(--velvet);height:28px}
   .tr-in{gap:6px 12px;padding-top:8px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* ---------- hoogste noot / octaaf lager ---------- */
+.limit-select{margin-top:6px;min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--paper);padding:0 10px;font-size:16px}
+.limit-info{display:inline-block;margin:6px 0 0 8px;color:#8a5a06}
+.linkbtn{margin-top:6px;border:0;background:none;color:var(--velvet);text-decoration:underline;padding:4px 0;cursor:pointer;font-size:14px}
+.ctx{max-width:1240px;margin:0 auto;padding:8px max(4vw,12px) 0;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:14px}
+.ctx[hidden]{display:none}
+.ctx-btn{min-height:40px;padding:0 14px;border-radius:10px;border:1px solid #0f766e;background:#fff;color:#0f766e;font-weight:700;cursor:pointer;white-space:nowrap}
+.ctx-btn.hot{background:#fff4e0;border-color:#d97706;color:#8a5a06}
+.ctx-btn[aria-pressed=true]{background:#0f766e;color:#fff}

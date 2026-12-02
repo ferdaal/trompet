@@ -422,7 +422,8 @@
     score: null, piece: null, order: [], tl: null,
     playing: false, tempo: 112, metro: false, repeats: true, autoScroll: true,
     evIdx: 0, beatIdx: 0, anchorT: 0, anchorQ: 0, timer: null, vq: [], current: null,
-    sel: null, showFinger: true, peek: false, shortRests: true
+    sel: null, showFinger: true, peek: false, shortRests: true,
+    xml: '', lowered: new Set(), limit: null
   };
   const spb = () => 60 / S.tempo;
   const qToT = (q) => S.anchorT + (q - S.anchorQ) * spb();
@@ -480,6 +481,7 @@
     // aangewezen noot -> spelen vanaf het begin van die maat
     if (typeof fromOrderIdx !== 'number' && S.sel) fromOrderIdx = S.sel.e.k;
     S.sel = null;
+    updateCtx();
     $('#lblPlay').textContent = '…';
     await audio.start();
     const { events, beats, starts } = S.tl;
@@ -524,6 +526,7 @@
     clearInterval(S.timer);
     if (audio.ctx) audio.stopAll();
     S.evIdx = 0; S.vq = []; S.sel = null;
+    updateCtx();
     setPlayUI(false);
     clearHighlight();
     resetMonitor(done ? 'uitgespeeld' : 'klaar');
@@ -544,7 +547,7 @@
   let osmd = null;
   const G = { rects: [], notes: new Map(), ready: false };
 
-  async function renderScore(xml) {
+  async function renderScore(xml, quiet) {
     G.ready = false;
     const status = $('#scoreStatus');
     if (typeof opensheetmusicdisplay === 'undefined') {
@@ -552,7 +555,7 @@
       status.className = 'score-status err';
       return;
     }
-    status.textContent = 'Bladmuziek tekenen…'; status.className = 'score-status';
+    if (!quiet) { status.textContent = 'Bladmuziek tekenen…'; status.className = 'score-status'; }
     if (!osmd) {
       osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay($('#osmd'), {
         backend: 'svg', autoResize: false, drawTitle: true, drawSubtitle: false, drawComposer: true,
@@ -603,13 +606,14 @@
             const b = el.getBoundingClientRect();
             if (b.width) x = b.left - wrapBox.left + Math.min(b.width, 14 * osmd.zoom) / 2;
           }
-          G.notes.set(mi + ':' + n.idx, { x, el });
+          G.notes.set(mi + ':' + n.idx, { x, el, n, mi });
         });
       }
     }
     // maten binnen een meermaatse rust delen het beeld van de eerste
     for (let i = 0; i < S.score.measures.length; i++) if (!G.rects[i] && i > 0) G.rects[i] = G.rects[i - 1];
     G.ready = true;
+    applyNoteClasses();
   }
 
   let lastEl = null, lastScrollY = null;
@@ -650,6 +654,7 @@
     window.scrollTo({ top: Math.max(0, target), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
   function clearHighlight() {
+    $('#ctxBar').hidden = true;
     $('#hlMeasure').style.display = 'none';
     $('#hlCursor').style.display = 'none';
     if (lastEl) lastEl.classList.remove('playing', 'selected');
@@ -701,6 +706,7 @@
     highlight(e, scroll ? 'sel-scroll' : 'sel');
     markSection(e);
     setPlayUI(false);
+    updateCtx();
   }
   // ← → : door de noten stappen (zonder te spelen)
   function stepNote(dir) {
@@ -713,6 +719,103 @@
   }
 
   function stopSilently() { S.playing = false; clearInterval(S.timer); if (audio.ctx) audio.stopAll(); S.vq = []; }
+
+  /* ======================================================================
+   * 7b. HOOGSTE NOOT EN 'OCTAAF LAGER'
+   *     - S.limit: hoogste (genoteerde) noot die hij kan spelen; geldt voor alle stukken
+   *     - S.lowered: maatnummers die hij een octaaf lager speelt; per stuk bewaard
+   * ==================================================================== */
+  const LOWEST = 54; // Fis3, laagste noot van de trompet
+  const isHigh = (n) => S.limit !== null && !n.rest && !n.grace && n.midi > S.limit;
+
+  // MusicXML aanpassen: noten in de gekozen maten een octaaf lager (niet onder Fis3)
+  function applyLowering(xml, set) {
+    if (!set.size) return xml;
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    doc.querySelectorAll('part > measure').forEach((mEl) => {
+      if (!set.has(mEl.getAttribute('number'))) return;
+      mEl.querySelectorAll('note > pitch').forEach((p) => {
+        const oEl = p.querySelector('octave');
+        const step = p.querySelector('step').textContent.trim();
+        const alter = parseFloat((p.querySelector('alter') || {}).textContent || 0);
+        const oct = parseInt(oEl.textContent, 10);
+        if (oct * 12 + STEP_SEMI[step] + alter >= LOWEST) oEl.textContent = String(oct - 1);
+      });
+    });
+    return new XMLSerializer().serializeToString(doc);
+  }
+
+  async function loadEffective(quiet) {
+    const xml = applyLowering(S.xml, S.lowered);
+    S.score = parseScore(xml);
+    rebuild();
+    buildSections();
+    await renderScore(xml, quiet);
+    updateLimitInfo();
+  }
+
+  function applyNoteClasses() {
+    for (const p of G.notes.values()) {
+      if (!p.el) continue;
+      p.el.classList.toggle('too-high', isHigh(p.n));
+      p.el.classList.toggle('lowered', !p.n.rest && S.lowered.has(S.score.measures[p.mi].number));
+    }
+  }
+
+  function highStats() {
+    let notes = 0; const ms = new Set();
+    for (const m of S.score.measures) for (const n of m.notes) if (isHigh(n)) { notes++; ms.add(m.number); }
+    return { notes, measures: ms.size };
+  }
+
+  function updateLimitInfo() {
+    const info = $('#limitInfo');
+    if (!S.score) return;
+    if (S.limit === null) info.textContent = 'Uit. Kies de hoogste noot die hij goed kan spelen.';
+    else {
+      const h = highStats();
+      info.textContent = h.notes
+        ? `In dit stuk: ${h.notes} ${h.notes === 1 ? 'noot' : 'noten'} boven je grens, in ${h.measures} ${h.measures === 1 ? 'maat' : 'maten'} (oranje).`
+        : 'In dit stuk zit geen enkele noot boven je grens.';
+    }
+    const n = S.lowered.size;
+    const b = $('#btnResetLower');
+    b.hidden = n === 0;
+    b.textContent = `${n} ${n === 1 ? 'verlaagde maat' : 'verlaagde maten'} terugzetten`;
+    updateCtx();
+  }
+
+  // balkje onderaan bij een aangewezen noot
+  function updateCtx() {
+    const bar = $('#ctxBar');
+    if (!S.sel || !S.score) { bar.hidden = true; return; }
+    const m = S.score.measures[S.sel.e.mi];
+    const pitched = m.notes.some((n) => !n.rest);
+    if (!pitched) { bar.hidden = true; return; }
+    const low = S.lowered.has(m.number);
+    const high = m.notes.filter(isHigh).length;
+    let txt = `Maat ${m.number}`;
+    if (low) txt += ' · speelt een octaaf lager';
+    else if (high) txt += ` · ${high} ${high === 1 ? 'noot' : 'noten'} boven je grens`;
+    $('#ctxTxt').textContent = txt;
+    const btn = $('#btnLower');
+    btn.textContent = low ? 'Terug naar origineel' : 'Octaaf lager';
+    btn.setAttribute('aria-pressed', low ? 'true' : 'false');
+    btn.classList.toggle('hot', !low && high > 0);
+    bar.hidden = false;
+  }
+
+  async function toggleLower() {
+    if (!S.sel) return;
+    const e0 = S.sel.e, num = S.score.measures[e0.mi].number, idx = e0.n.idx, k = e0.k;
+    if (S.lowered.has(num)) S.lowered.delete(num); else S.lowered.add(num);
+    store.set('lager:' + S.piece.id, [...S.lowered]);
+    const y = window.scrollY;
+    await loadEffective(true);
+    window.scrollTo(0, y);
+    const e = S.tl.events.find((x) => x.k === k && x.n.idx === idx) || S.tl.events.find((x) => x.k === k);
+    if (e) selectEvent(e, false, true);
+  }
 
   /* ======================================================================
    * 8. LIVE MONITOR
@@ -875,18 +978,18 @@
     try {
       const xml = p.own ? p.xml : await (await fetch(p.file, { cache: 'no-cache' })).text();
       S.score = parseScore(xml);
+      S.xml = xml;
       S.piece = p;
+      S.lowered = new Set(store.get('lager:' + p.id, []).map(String));
       $('#pieceSelect').value = p.id;
       $('#pieceTitle').textContent = S.score.title;
       $('#pieceSub').textContent = [p.part || S.score.partName, S.score.composer].filter(Boolean).join(' · ');
       document.title = `${S.score.title} · oefenspeler`;
       const tempo = store.get('tempo:' + p.id, p.tempo || 100);
       $('#rngTempo').value = tempo; $('#valTempo').textContent = tempo; S.tempo = tempo;
-      rebuild();
-      buildSections();
       resetMonitor('klaar');
       if (location.hash !== '#' + p.id && /^[a-z0-9-]+$/.test(p.id)) history.replaceState(null, '', '#' + p.id);
-      await renderScore(xml);
+      await loadEffective(false);
     } catch (err) {
       $('#scoreStatus').textContent = 'Dit stuk kon niet geladen worden: ' + err.message;
       $('#scoreStatus').className = 'score-status err';
@@ -948,6 +1051,29 @@
   });
   $('#chkMetro').addEventListener('change', (e) => { S.metro = e.target.checked; store.set('metro', S.metro); });
   $('#chkScroll').addEventListener('change', (e) => { S.autoScroll = e.target.checked; store.set('scroll', S.autoScroll); });
+  // hoogste-noot-keuze vullen: C5 t/m C6 (genoteerd)
+  {
+    const sel = $('#selLimit');
+    for (let midi = 72; midi <= 84; midi++) {
+      const o = document.createElement('option');
+      const st = ['C', 'C', 'D', 'E', 'E', 'F', 'F', 'G', 'A', 'A', 'B', 'B'][midi % 12];
+      const al = [0, 1, 0, -1, 0, 0, 1, 0, -1, 0, -1, 0][midi % 12];
+      o.value = midi; o.textContent = dutchName(st, al) + (Math.floor(midi / 12) - 1);
+      sel.append(o);
+    }
+    sel.addEventListener('change', () => {
+      S.limit = sel.value === '' ? null : parseInt(sel.value, 10);
+      store.set('hoogsteNoot', S.limit);
+      applyNoteClasses(); updateLimitInfo();
+    });
+  }
+  $('#btnLower').addEventListener('click', toggleLower);
+  $('#btnResetLower').addEventListener('click', async () => {
+    if (!S.lowered.size) return;
+    S.lowered.clear(); store.set('lager:' + S.piece.id, []);
+    stopSilently(); S.sel = null; S.evIdx = 0; clearHighlight(); resetMonitor('klaar'); setPlayUI(false);
+    await loadEffective(true);
+  });
   $('#chkShortRests').addEventListener('change', (e) => {
     S.shortRests = e.target.checked; store.set('kortRust', S.shortRests);
     if (!S.score) return;
@@ -995,6 +1121,7 @@
     S.metro = store.get('metro', false); $('#chkMetro').checked = S.metro;
     S.showFinger = store.get('grepen', true); $('#chkFinger').checked = S.showFinger; applyFingerVisibility();
     S.shortRests = store.get('kortRust', true); $('#chkShortRests').checked = S.shortRests;
+    S.limit = store.get('hoogsteNoot', null); $('#selLimit').value = S.limit === null ? '' : String(S.limit);
     S.autoScroll = store.get('scroll', true); $('#chkScroll').checked = S.autoScroll;
     await loadPieceList();
     const fromHash = location.hash.slice(1);
