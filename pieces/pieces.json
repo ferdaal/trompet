@@ -12,5 +12,12 @@
     "part": "2e Trompet in Bes",
     "file": "pieces/harry-potter-2e-trompet.musicxml",
     "tempo": 120
+  },
+  {
+    "id": "disney-on-parade",
+    "title": "Disney on Parade",
+    "part": "Part 3 in Bes (klarinetpartij, ook voor trompet)",
+    "file": "pieces/disney-on-parade-part3.musicxml",
+    "tempo": 120
   }
 ]

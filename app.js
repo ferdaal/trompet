@@ -211,14 +211,19 @@
    * ==================================================================== */
   const GRACE_Q = 0.125; // voorslag: een 32e vóór de tel
 
+  // Lengte van één tel in kwartnoten. Samengestelde maat (6/8, 9/8, 12/8): de tel is een gepunteerde kwart.
+  const beatQ = (m) => (m.beatType === 8 && m.beats % 3 === 0 && m.beats > 3 ? 3 : 1) * 4 / m.beatType;
+
+  // Alle tijden in de tijdlijn zijn in TELLEN (niet in kwartnoten), zodat het tempo altijd tellen per minuut is
+  // en "Same Tempo" bij een wissel van 6/8 naar 2/4 klopt.
   function buildTimeline(score, order) {
     const events = [], beats = [], starts = [];
     let q = 0, dyn = 'mf', legato = false, section = '', slurOpen = false;
     order.forEach((o, k) => {
       const m = score.measures[o.i];
+      const bq = beatQ(m);
       starts.push(q);
-      const beatLen = 4 / m.beatType;
-      for (let b = 0; b * beatLen < m.length - EPS; b++) beats.push({ q: q + b * beatLen, down: b === 0 });
+      for (let b = 0; b * bq < m.length - EPS; b++) beats.push({ q: q + b, down: b === 0 });
       const dirs = m.dirs.slice().sort((a, b) => a.q - b.q);
       let di = 0;
       const applyDirs = (upto) => {
@@ -238,14 +243,14 @@
         if (n.slurStart) slurOpen = true;
         const connected = slurOpen && !n.slurStop;
         if (n.slurStop) slurOpen = false;
-        const e = { q: q + n.q, dur: n.dur, soundDur: n.dur, n, mi: o.i, k, dyn, legato: legato || connected, section, dc: o.dc, time: o.time, silent: n.rest };
+        const e = { q: q + n.q / bq, dur: n.dur / bq, soundDur: n.dur / bq, n, mi: o.i, k, dyn, legato: legato || connected, section, dc: o.dc, time: o.time, silent: n.rest };
         if (n.grace) { graceRun.push(e); continue; }
-        graceRun.forEach((g, j) => { g.q = e.q - (graceRun.length - j) * GRACE_Q; g.dur = g.soundDur = GRACE_Q; events.push(g); });
+        graceRun.forEach((g, j) => { g.q = e.q - (graceRun.length - j) * GRACE_Q / bq; g.dur = g.soundDur = GRACE_Q / bq; events.push(g); });
         graceRun = [];
         events.push(e);
       }
       applyDirs(Infinity);
-      q += m.length;
+      q += m.length / bq;
     });
     // overbindingen samenvoegen tot één lange toon
     let lastSounding = null;
@@ -325,7 +330,7 @@
   /* ======================================================================
    * 5. GELUID
    * ==================================================================== */
-  const DYN_GAIN = { ppp: 0.22, pp: 0.3, p: 0.4, mp: 0.52, mf: 0.64, f: 0.8, ff: 0.95, fff: 1.05, sf: 0.95, sfz: 0.95, fp: 0.8 };
+  const DYN_GAIN = { ppp: 0.22, pp: 0.3, p: 0.4, mp: 0.52, mf: 0.64, f: 0.8, ff: 0.95, fff: 1.05, sf: 0.95, sfz: 0.95, fp: 0.8, sfp: 0.7 };
 
   class Trumpet {
     constructor() { this.ctx = null; this.inst = null; this.loading = null; this.volume = 0.8; this.synthNodes = new Set(); }

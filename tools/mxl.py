@@ -14,7 +14,7 @@ Per maat een string met tokens, gescheiden door spaties:
 Opties per maat (keyword-argumenten van m()):
   time=(3,4)  key=-1  words='Trio' (vet, boven)  italic='legato' (boven)  rehearsal='58'
   dyn='f'  below='rit.' (cursief onder de balk)  wedge='crescendo'|'diminuendo' (over de hele maat)  repeat_fwd  repeat_bwd
-  ending=(1,'stop')  bar='light-light'|'light-heavy'  fine  dc  multirest=8  pickup (opmaat)
+  ending=(1,'stop') (volta van één maat)  ending_start=1 + ending_end=(1,'stop') (volta over meer maten)  bar='light-light'|'light-heavy'  fine  dc  multirest=8  pickup (opmaat)
 """
 import re, sys
 from xml.sax.saxutils import escape
@@ -144,8 +144,9 @@ class Piece:
             a(f'    <measure number="{num}"{attrs}>')
             if o.get('repeat_fwd'):
                 a('      <barline location="left"><bar-style>heavy-light</bar-style><repeat direction="forward"/></barline>')
-            if o.get('ending'):
-                a(f'      <barline location="left"><ending number="{o["ending"][0]}" type="start">{o["ending"][0]}.</ending></barline>')
+            if o.get('ending') or o.get('ending_start'):
+                en = o['ending'][0] if o.get('ending') else o['ending_start']
+                a(f'      <barline location="left"><ending number="{en}" type="start">{en}.</ending></barline>')
             first = idx == 0
             if first or 'key' in o or 'time' in o:
                 if 'key' in o: key = o['key']
@@ -174,7 +175,7 @@ class Piece:
             if o.get('wedge'):
                 a(f'      <direction placement="below"><direction-type><wedge type="{o["wedge"]}"/></direction-type></direction>')
             measure_len = beats * DIV * 4 // beat_type
-            key_alt = {'B': -1} if key == -1 else {'F': 1} if key == 1 else {}
+            key_alt = {st: (1 if key > 0 else -1) for st in (('F', 'C', 'G', 'D', 'A', 'E', 'B')[:key] if key > 0 else ('B', 'E', 'A', 'D', 'G', 'C', 'F')[:-key])}
             meas_acc, tup_count, total = {}, 0, 0
             for n in notes:
                 if 'dir' in n:
@@ -233,10 +234,11 @@ class Piece:
                 a('      <direction placement="below"><direction-type><words font-style="italic" font-weight="bold">Fine</words></direction-type><sound fine="yes"/></direction>')
             if o.get('dc'):
                 a('      <direction placement="below"><direction-type><words font-style="italic" font-weight="bold">D.C.</words></direction-type><sound dacapo="yes"/></direction>')
-            if o.get('repeat_bwd') or o.get('bar') or o.get('ending'):
+            end_r = o.get('ending') or o.get('ending_end')
+            if o.get('repeat_bwd') or o.get('bar') or end_r:
                 style = 'light-heavy' if o.get('repeat_bwd') else o.get('bar')
                 inner = f'<bar-style>{style}</bar-style>' if style else ''
-                if o.get('ending'): inner += f'<ending number="{o["ending"][0]}" type="{o["ending"][1]}"/>'
+                if end_r: inner += f'<ending number="{end_r[0]}" type="{end_r[1]}"/>'
                 if o.get('repeat_bwd'): inner += '<repeat direction="backward"/>'
                 a(f'      <barline location="right">{inner}</barline>')
             a('    </measure>')
