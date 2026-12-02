@@ -229,7 +229,7 @@
       const m = score.measures[o.i];
       const bq = beatQ(m);
       const carried = (o.carry || []).flatMap((i) => score.measures[i].dirs);
-      for (const d of carried) { if (d.dyn) dyn = d.dyn; if (d.words && d.bold && d.placement !== 'below' && /^[A-Z]/.test(d.words)) { legato = false; section = d.words; } }
+      for (const d of carried) { if (d.dyn) dyn = d.dyn; if (d.words && d.bold && d.placement !== 'below' && /^[A-Z]/.test(d.words)) { legato = false; section = d.words.replace(/\s*\u2669.*$/, ''); } }
       for (const d of [...carried, ...m.dirs]) {
         if (d.tempo) { curTempo = d.tempo; ritCount = -1; }
         if (d.words) {
@@ -250,7 +250,7 @@
           if (d.dyn) dyn = d.dyn;
           if (d.words) {
             if (/legato/i.test(d.words)) legato = true;
-            else if (d.bold && d.placement !== 'below' && /^[A-Z]/.test(d.words)) { legato = false; section = d.words; }
+            else if (d.bold && d.placement !== 'below' && /^[A-Z]/.test(d.words)) { legato = false; section = d.words.replace(/\s*\u2669.*$/, ''); }
           }
         }
       };
@@ -927,7 +927,7 @@
       const isWord = d.words && d.bold && d.placement !== 'below' && /^[A-Z]/.test(d.words);
       if (!isWord && !d.rehearsal) return;
       const s = byMeasure.get(m.index) || { mi: m.index, words: '', reh: '' };
-      if (isWord && !s.words) s.words = d.words;
+      if (isWord && !s.words) s.words = d.words.replace(/\s*\u2669.*$/, '');
       if (d.rehearsal) s.reh = d.rehearsal;
       byMeasure.set(m.index, s);
     }));

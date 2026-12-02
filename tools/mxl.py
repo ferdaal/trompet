@@ -166,12 +166,10 @@ class Piece:
             if o.get('rehearsal'):
                 a(f'      <direction placement="above"><direction-type><rehearsal enclosure="square" font-weight="bold">{escape(o["rehearsal"])}</rehearsal></direction-type></direction>')
             if o.get('words') or o.get('tempo'):
-                dt = f'<direction-type><words font-weight="bold" font-size="12">{escape(o["words"])}</words></direction-type>' if o.get('words') else ''
-                snd = ''
-                if o.get('tempo'):
-                    dt += f'<direction-type><metronome parentheses="no"><beat-unit>quarter</beat-unit><per-minute>{o["tempo"]}</per-minute></metronome></direction-type>'
-                    snd = f'<sound tempo="{o["tempo"]}"/>'
-                a(f'      <direction placement="above">{dt}{snd}</direction>')
+                # metronoomgetal in dezelfde tekstregel: OSMD zet een los metronoom-element over de tekst heen
+                txt = (o.get('words') or '') + (f'  ♩ = {o["tempo"]}' if o.get('tempo') else '')
+                snd = f'<sound tempo="{o["tempo"]}"/>' if o.get('tempo') else ''
+                a(f'      <direction placement="above"><direction-type><words font-weight="bold" font-size="12">{escape(txt.strip())}</words></direction-type>{snd}</direction>')
             if o.get('italic'):
                 a(f'      <direction placement="above"><direction-type><words font-style="italic" font-weight="bold">{escape(o["italic"])}</words></direction-type></direction>')
             if o.get('dyn'):

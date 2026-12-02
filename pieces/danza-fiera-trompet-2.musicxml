@@ -14,7 +14,7 @@
         <transpose><diatonic>-1</diatonic><chromatic>-2</chromatic></transpose>
       </attributes>
       <attributes><measure-style><multiple-rest>2</multiple-rest></measure-style></attributes>
-      <direction placement="above"><direction-type><words font-weight="bold" font-size="12">Allegro comodo</words></direction-type><direction-type><metronome parentheses="no"><beat-unit>quarter</beat-unit><per-minute>114</per-minute></metronome></direction-type><sound tempo="114"/></direction>
+      <direction placement="above"><direction-type><words font-weight="bold" font-size="12">Allegro comodo  ♩ = 114</words></direction-type><sound tempo="114"/></direction>
       <note><rest measure="yes"/><duration>36</duration></note>
     </measure>
     <measure number="2">
@@ -78,7 +78,7 @@
     <measure number="16">
       <attributes><measure-style><multiple-rest>21</multiple-rest></measure-style></attributes>
       <direction placement="above"><direction-type><rehearsal enclosure="square" font-weight="bold">A</rehearsal></direction-type></direction>
-      <direction placement="above"><direction-type><words font-weight="bold" font-size="12">Con fuoco</words></direction-type><direction-type><metronome parentheses="no"><beat-unit>quarter</beat-unit><per-minute>156</per-minute></metronome></direction-type><sound tempo="156"/></direction>
+      <direction placement="above"><direction-type><words font-weight="bold" font-size="12">Con fuoco  ♩ = 156</words></direction-type><sound tempo="156"/></direction>
       <note><rest measure="yes"/><duration>36</duration></note>
     </measure>
     <measure number="17">
@@ -344,7 +344,7 @@
     </measure>
     <measure number="82">
       <direction placement="above"><direction-type><rehearsal enclosure="square" font-weight="bold">D</rehearsal></direction-type></direction>
-      <direction placement="above"><direction-type><words font-weight="bold" font-size="12">Allegro comodo</words></direction-type><direction-type><metronome parentheses="no"><beat-unit>quarter</beat-unit><per-minute>114</per-minute></metronome></direction-type><sound tempo="114"/></direction>
+      <direction placement="above"><direction-type><words font-weight="bold" font-size="12">Allegro comodo  ♩ = 114</words></direction-type><sound tempo="114"/></direction>
       <direction placement="below"><direction-type><dynamics><f/></dynamics></direction-type></direction>
       <note><pitch><step>C</step><octave>5</octave></pitch><duration>36</duration><type>half</type><dot/><notations><articulations><accent/></articulations></notations></note>
     </measure>
@@ -427,7 +427,7 @@
     </measure>
     <measure number="108">
       <direction placement="above"><direction-type><rehearsal enclosure="square" font-weight="bold">E</rehearsal></direction-type></direction>
-      <direction placement="above"><direction-type><words font-weight="bold" font-size="12">Con fuoco</words></direction-type><direction-type><metronome parentheses="no"><beat-unit>quarter</beat-unit><per-minute>160</per-minute></metronome></direction-type><sound tempo="160"/></direction>
+      <direction placement="above"><direction-type><words font-weight="bold" font-size="12">Con fuoco  ♩ = 160</words></direction-type><sound tempo="160"/></direction>
       <direction placement="below"><direction-type><dynamics><ff/></dynamics></direction-type></direction>
       <note><pitch><step>F</step><octave>4</octave></pitch><duration>12</duration><type>quarter</type><notations><articulations><accent/></articulations></notations></note>
       <note><pitch><step>F</step><octave>4</octave></pitch><duration>12</duration><type>quarter</type><notations><articulations><accent/></articulations></notations></note>
@@ -509,7 +509,7 @@
     </measure>
     <measure number="124">
       <direction placement="above"><direction-type><rehearsal enclosure="square" font-weight="bold">F</rehearsal></direction-type></direction>
-      <direction placement="above"><direction-type><words font-weight="bold" font-size="12">Allegro con brio</words></direction-type><direction-type><metronome parentheses="no"><beat-unit>quarter</beat-unit><per-minute>135</per-minute></metronome></direction-type><sound tempo="135"/></direction>
+      <direction placement="above"><direction-type><words font-weight="bold" font-size="12">Allegro con brio  ♩ = 135</words></direction-type><sound tempo="135"/></direction>
       <direction placement="below"><direction-type><dynamics><ff/></dynamics></direction-type></direction>
       <note><pitch><step>C</step><octave>4</octave></pitch><duration>12</duration><type>quarter</type></note>
       <note><pitch><step>E</step><octave>4</octave></pitch><duration>18</duration><type>quarter</type><dot/></note>
@@ -572,7 +572,7 @@
       <barline location="right"><bar-style>light-light</bar-style></barline>
     </measure>
     <measure number="139">
-      <direction placement="above"><direction-type><words font-weight="bold" font-size="12">Con fuoco</words></direction-type><direction-type><metronome parentheses="no"><beat-unit>quarter</beat-unit><per-minute>160</per-minute></metronome></direction-type><sound tempo="160"/></direction>
+      <direction placement="above"><direction-type><words font-weight="bold" font-size="12">Con fuoco  ♩ = 160</words></direction-type><sound tempo="160"/></direction>
       <direction placement="below"><direction-type><dynamics><ff/></dynamics></direction-type></direction>
       <note><pitch><step>E</step><octave>4</octave></pitch><duration>12</duration><type>quarter</type><notations><articulations><accent/></articulations></notations></note>
       <note><pitch><step>E</step><octave>4</octave></pitch><duration>6</duration><type>eighth</type><beam number="1">begin</beam></note>
