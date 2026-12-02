@@ -4,7 +4,7 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from mxl import Piece
 
-P = Piece('Disney on Parade', composer='Jimmie Dodd · R.M. & R.B. Sherman · Allie Wrubel', arranger='Johnnie Vinson',
+P = Piece('Disney on Parade', composer='arr. Johnnie Vinson',
           part='Part 3 in Bes',
           rights='Mickey Mouse March, Supercalifragilisticexpialidocious, Zip-A-Dee-Doo-Dah. Arr. Johnnie Vinson. '
                  'Transcriptie uitsluitend voor eigen studiegebruik.')

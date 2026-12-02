@@ -2,7 +2,7 @@
 <!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
 <score-partwise version="4.0">
   <work><work-title>Disney on Parade</work-title></work>
-  <identification><creator type="composer">Jimmie Dodd · R.M. &amp; R.B. Sherman · Allie Wrubel</creator><creator type="arranger">Johnnie Vinson</creator><rights>Mickey Mouse March, Supercalifragilisticexpialidocious, Zip-A-Dee-Doo-Dah. Arr. Johnnie Vinson. Transcriptie uitsluitend voor eigen studiegebruik.</rights><encoding><software>handmatige transcriptie van de orkestpartij</software></encoding></identification>
+  <identification><creator type="composer">arr. Johnnie Vinson</creator><rights>Mickey Mouse March, Supercalifragilisticexpialidocious, Zip-A-Dee-Doo-Dah. Arr. Johnnie Vinson. Transcriptie uitsluitend voor eigen studiegebruik.</rights><encoding><software>handmatige transcriptie van de orkestpartij</software></encoding></identification>
   <part-list><score-part id="P1"><part-name>Part 3 in Bes</part-name><score-instrument id="P1-I1"><instrument-name>Trumpet in Bb</instrument-name></score-instrument></score-part></part-list>
   <part id="P1">
     <measure number="1">
