@@ -31,23 +31,43 @@ h1{font:800 clamp(22px,3.2vw,32px)/1.05 Fraunces,Georgia,serif;margin:0;letter-s
 
 main{max-width:1240px;margin:0 auto;padding:14px max(4vw,12px) 0;display:grid;gap:12px}
 
-/* ---------- live monitor ---------- */
-.monitor{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
-.mon-cell{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:10px 14px;display:flex;flex-direction:column;gap:2px;justify-content:center}
+/* ---------- live monitor (blijft bovenaan staan) ---------- */
+.monitor{position:sticky;top:0;z-index:15;display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1fr) minmax(0,1.3fr) minmax(0,.8fr);gap:10px;
+  background:var(--desk);padding:8px 0;margin:-8px 0 0}
+.mon-cell{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:8px 14px;display:flex;flex-direction:column;gap:2px;justify-content:center;min-height:96px}
 .lbl{color:var(--muted);font-size:13px}
 .big{font:800 30px/1.1 Fraunces,Georgia,serif;font-variant-numeric:tabular-nums}
 .big sub{font-size:15px;font-weight:600;vertical-align:baseline;margin-left:1px;color:var(--muted)}
 .dyn{font-style:italic}
-.tag{align-self:flex-start;font-size:12px;padding:1px 8px;border-radius:99px;background:var(--desk);color:var(--muted)}
+.pass-row{display:flex;gap:6px;align-items:center}
+.tag{align-self:flex-start;font-size:12px;padding:1px 8px;border-radius:99px;background:var(--desk);color:var(--muted);white-space:nowrap}
 .tag.dc{background:#fbe7ea;color:var(--velvet)}
 .tag.rep{background:#fdf3dc;color:#7a5a10}
-.valves-cell{align-items:center}
-.valves{display:flex;gap:12px;align-items:flex-end;height:56px}
-.valve{position:relative;width:26px;height:52px;display:flex;flex-direction:column;align-items:center}
-.valve i{display:block;width:26px;height:12px;border-radius:7px 7px 3px 3px;background:linear-gradient(#f6e2a6,var(--brass));box-shadow:0 2px 0 #8a6510;transition:transform .06s ease}
-.valve span{margin-top:6px;width:20px;height:28px;border-radius:0 0 6px 6px;background:linear-gradient(90deg,#a77a17,#e6c66f,#a77a17);display:grid;place-items:center;font-size:13px;font-weight:700;color:#3b2a06;transition:filter .06s}
-.valve.down i{transform:translateY(12px);box-shadow:0 0 0 #8a6510}
+.tag.sel{background:#e3ebfb;color:#1d4ed8}
+.dyn-small{display:none;font:800 italic 16px Fraunces,Georgia,serif}
+.m-greep{position:relative;align-items:stretch}
+.greep-head{display:flex;justify-content:space-between;align-items:center}
+.greep-body{display:flex;align-items:center;gap:14px}
+.finger-txt{line-height:1.25}
+.valves{display:flex;gap:10px;align-items:flex-end;height:46px;flex:none}
+.valve{position:relative;width:24px;height:44px;display:flex;flex-direction:column;align-items:center}
+.valve i{display:block;width:24px;height:11px;border-radius:7px 7px 3px 3px;background:linear-gradient(#f6e2a6,var(--brass));box-shadow:0 2px 0 #8a6510;transition:transform .06s ease}
+.valve span{margin-top:5px;width:18px;height:24px;border-radius:0 0 6px 6px;background:linear-gradient(90deg,#a77a17,#e6c66f,#a77a17);display:grid;place-items:center;font-size:12px;font-weight:700;color:#3b2a06;transition:filter .06s}
+.valve.down i{transform:translateY(10px);box-shadow:0 0 0 #8a6510}
 .valve.down span{filter:brightness(1.15) drop-shadow(0 0 6px #f1d68a)}
+/* schakelaar grepen aan/uit */
+.switch{position:relative;display:inline-flex;align-items:center;cursor:pointer;min-height:32px;min-width:44px;justify-content:flex-end}
+.switch input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.switch .track{width:36px;height:20px;border-radius:99px;background:#cfc8bd;position:relative;transition:background .15s}
+.switch .track::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px #0003;transition:transform .15s}
+.switch input:checked+.track{background:var(--velvet)}
+.switch input:checked+.track::after{transform:translateX(16px)}
+.switch input:focus-visible+.track{outline:3px solid var(--brass);outline-offset:2px}
+.peek{display:none;min-height:40px;border-radius:10px;border:1px dashed var(--brass);background:#fdf8ea;color:#6b4e0e;font-weight:700;cursor:pointer}
+.m-greep.verborgen .greep-body{display:none}
+.m-greep.verborgen .peek{display:block}
+.m-greep.verborgen.spiek .greep-body{display:flex}
+.m-greep.verborgen.spiek .peek{display:none}
 
 /* ---------- onderdelen ---------- */
 .sections{display:flex;gap:8px;flex-wrap:wrap}
@@ -68,6 +88,9 @@ main{max-width:1240px;margin:0 auto;padding:14px max(4vw,12px) 0;display:grid;ga
 .hl-measure{position:absolute;border-radius:6px;background:#c99a2e22;outline:2px solid #c99a2e66;display:none}
 .hl-cursor{position:absolute;width:3px;border-radius:2px;background:var(--play);opacity:.85;display:none;transition:left .05s linear}
 .playing path,.playing ellipse{fill:var(--play)!important;stroke:var(--play)!important}
+.selected path,.selected ellipse{fill:#1d4ed8!important;stroke:#1d4ed8!important}
+.hl-cursor.sel{background:#1d4ed8}
+.hl-measure.sel{background:#1d4ed81a;outline-color:#1d4ed866}
 .hint{margin:4px 12px 0;color:var(--muted);font-size:13px}
 
 .more{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin-bottom:8px}
@@ -100,11 +123,21 @@ input[type=range]{width:100%;accent-color:var(--velvet);height:28px}
   .toggles{grid-column:1/-1}
 }
 @media (max-width:600px){
-  .monitor{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-  .mon-cell{padding:8px 10px}
-  .big{font-size:24px}
+  .monitor{grid-template-columns:minmax(0,.75fr) minmax(0,1fr) minmax(0,1.45fr);gap:6px;padding:6px 0}
+  .m-dyn{display:none}
+  .dyn-small{display:inline}
+  .mon-cell{padding:6px 8px;min-height:84px;border-radius:12px}
+  .big{font-size:22px}
+  .greep-body{flex-direction:column;align-items:flex-start;gap:2px}
+  .valves{height:38px;gap:7px}
+  .valve{width:20px;height:36px}.valve i{width:20px;height:9px}.valve span{width:15px;height:20px;font-size:11px;margin-top:4px}
+  .valve.down i{transform:translateY(8px)}
+  .finger-txt{font-size:12px}
+  .lbl{font-size:12px}
+  .switch .track{width:32px;height:18px}.switch .track::after{width:14px;height:14px}
+  .switch input:checked+.track::after{transform:translateX(14px)}
   .btn{padding:0 12px}
-  .btn.primary{min-width:96px}
+  .btn.primary{min-width:112px}
   #btnStop span{display:none}
   .score-card{border-radius:12px;padding:2px 0 8px}
   .tog{font-size:13px;min-height:32px}

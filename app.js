@@ -386,7 +386,8 @@
   const S = {
     score: null, piece: null, order: [], tl: null,
     playing: false, tempo: 112, metro: false, repeats: true, autoScroll: true,
-    evIdx: 0, beatIdx: 0, anchorT: 0, anchorQ: 0, timer: null, vq: [], current: null
+    evIdx: 0, beatIdx: 0, anchorT: 0, anchorQ: 0, timer: null, vq: [], current: null,
+    sel: null, showFinger: true, peek: false
   };
   const spb = () => 60 / S.tempo;
   const qToT = (q) => S.anchorT + (q - S.anchorQ) * spb();
@@ -424,6 +425,9 @@
 
   async function play(fromOrderIdx) {
     if (!S.tl) return;
+    // aangewezen noot -> spelen vanaf het begin van die maat
+    if (typeof fromOrderIdx !== 'number' && S.sel) fromOrderIdx = S.sel.e.k;
+    S.sel = null;
     $('#lblPlay').textContent = '…';
     await audio.start();
     const { events, beats, starts } = S.tl;
@@ -467,7 +471,7 @@
     S.playing = false;
     clearInterval(S.timer);
     if (audio.ctx) audio.stopAll();
-    S.evIdx = 0; S.vq = [];
+    S.evIdx = 0; S.vq = []; S.sel = null;
     setPlayUI(false);
     clearHighlight();
     resetMonitor(done ? 'uitgespeeld' : 'klaar');
@@ -516,7 +520,7 @@
     osmd.zoom = Math.max(0.55, Math.min(1.1, w / 1000));
     osmd.render();
     mapGraphics();
-    if (S.current) highlight(S.current);
+    if (S.current) highlight(S.current, S.sel ? 'sel' : undefined);
   }
 
   function mapGraphics() {
@@ -557,11 +561,13 @@
   }
 
   let lastEl = null, lastScrollY = null;
-  function highlight(e) {
+  function highlight(e, mode) {
     if (!G.ready) return;
     const r = G.rects[e.mi];
     const hm = $('#hlMeasure'), hc = $('#hlCursor');
     if (!r) return;
+    const sel = mode === 'sel';
+    hm.classList.toggle('sel', sel); hc.classList.toggle('sel', sel);
     hm.style.display = 'block';
     hm.style.left = r.x - 2 + 'px'; hm.style.top = r.y - 2.2 * r.U + 'px';
     hm.style.width = r.w + 4 + 'px'; hm.style.height = r.h + 4.4 * r.U + 'px';
@@ -570,31 +576,35 @@
       const main = S.score.measures[e.mi].notes.find((n) => !n.grace && n.idx > e.n.idx);
       pos = main && G.notes.get(e.mi + ':' + main.idx);
     }
-    if (lastEl) lastEl.classList.remove('playing');
+    if (lastEl) lastEl.classList.remove('playing', 'selected');
     lastEl = null;
     if (pos) {
       hc.style.display = 'block';
       hc.style.left = pos.x - 1.5 + 'px';
       hc.style.top = r.y - 1.6 * r.U + 'px';
       hc.style.height = r.h + 3.2 * r.U + 'px';
-      if (pos.el && !e.n.rest) { pos.el.classList.add('playing'); lastEl = pos.el; }
+      if (pos.el && !e.n.rest) { pos.el.classList.add(sel ? 'selected' : 'playing'); lastEl = pos.el; }
     } else hc.style.display = 'none';
-    if (S.autoScroll && S.playing && lastScrollY !== r.y) {
-      lastScrollY = r.y;
-      const wrapTop = $('#scoreWrap').getBoundingClientRect().top + window.scrollY;
-      const trH = $('#transport').offsetHeight;
-      const target = wrapTop + r.y - (window.innerHeight - trH) * 0.35;
-      window.scrollTo({ top: Math.max(0, target), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-    }
+    if (S.autoScroll && S.playing && lastScrollY !== r.y) { lastScrollY = r.y; scrollToY(r.y, false); }
+    else if (mode === 'sel-scroll') scrollToY(r.y, true);
+  }
+  // scroll zodat een notenbalk zichtbaar is tussen de vaste greepbalk (boven) en de bediening (onder)
+  function scrollToY(y, onlyIfHidden) {
+    const wrapTop = $('#scoreWrap').getBoundingClientRect().top + window.scrollY;
+    const topH = $('#monitor').offsetHeight, botH = $('#transport').offsetHeight;
+    const abs = wrapTop + y;
+    if (onlyIfHidden && abs - 40 > window.scrollY + topH && abs + 80 < window.scrollY + window.innerHeight - botH) return;
+    const target = abs - topH - (window.innerHeight - botH - topH) * 0.3;
+    window.scrollTo({ top: Math.max(0, target), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
   function clearHighlight() {
     $('#hlMeasure').style.display = 'none';
     $('#hlCursor').style.display = 'none';
-    if (lastEl) lastEl.classList.remove('playing');
+    if (lastEl) lastEl.classList.remove('playing', 'selected');
     lastEl = null; lastScrollY = null; S.current = null;
   }
 
-  // tik op een maat -> spelen vanaf die maat
+  // tik op een noot -> alleen aanwijzen (niet spelen), zodat er rustig gekeken kan worden
   $('#scoreWrap').addEventListener('click', (ev) => {
     if (!G.ready || !S.tl) return;
     const box = $('#scoreWrap').getBoundingClientRect();
@@ -604,20 +614,50 @@
       if (hit < 0 && r && x >= r.x && x <= r.x + r.w && y >= r.y - 3 * r.U && y <= r.y + r.h + 4 * r.U) hit = i;
     });
     if (hit < 0) return;
-    // eerste keer dat deze maat in de speelvolgorde zit (na de huidige positie als die er is)
-    let k = S.order.findIndex((o) => o.i === hit);
+    // dichtstbijzijnde noot in die maat
+    let best = null, bd = Infinity;
+    for (const n of S.score.measures[hit].notes) {
+      if (n.grace) continue;
+      const p = G.notes.get(hit + ':' + n.idx);
+      const d = p ? Math.abs(p.x - x) : 1e6 + n.idx;
+      if (d < bd) { bd = d; best = n; }
+    }
+    const k = S.order.findIndex((o) => o.i === hit);
     if (k < 0) { // maat wordt in deze modus niet gespeeld (bv. 1e volta zonder herhalingen)
       flash(`Maat ${S.score.measures[hit].number} wordt zonder herhalingen overgeslagen`);
       return;
     }
-    stopSilently();
-    play(k);
+    const e = S.tl.events.find((x) => x.k === k && best && x.n.idx === best.idx) || S.tl.events.find((x) => x.k === k);
+    if (e) selectEvent(e, false);
   });
+
+  function selectEvent(e, scroll) {
+    if (S.playing) pause();
+    S.sel = { e };
+    S.peek = false;
+    S.current = e;
+    updateMonitor(e);
+    const p = $('#monPass'); p.textContent = 'aangewezen'; p.className = 'tag sel';
+    highlight(e, scroll ? 'sel-scroll' : 'sel');
+    markSection(e);
+    setPlayUI(false);
+  }
+  // ← → : door de noten stappen (zonder te spelen)
+  function stepNote(dir) {
+    if (!S.tl || S.playing) return;
+    const ev = S.tl.events;
+    let i = S.sel ? ev.indexOf(S.sel.e) : (S.current ? ev.indexOf(S.current) : -1);
+    do { i += dir; } while (i >= 0 && i < ev.length && ev[i].n.grace);
+    if (i < 0 || i >= ev.length) return;
+    selectEvent(ev[i], true);
+  }
+
   function stopSilently() { S.playing = false; clearInterval(S.timer); if (audio.ctx) audio.stopAll(); S.vq = []; }
 
   /* ======================================================================
    * 8. LIVE MONITOR
    * ==================================================================== */
+  let lastShown = null;
   function updateMonitor(e) {
     const m = S.score.measures[e.mi];
     $('#monMeasure').textContent = m.number;
@@ -626,7 +666,11 @@
     else if (e.time > 1) { pass.textContent = `${e.time}e keer`; pass.className = 'tag rep'; }
     else { pass.textContent = '1e keer'; pass.className = 'tag'; }
     $('#monDyn').textContent = e.dyn;
+    $('#monDynSmall').textContent = e.dyn;
     $('#monSection').textContent = e.section || ' ';
+    if (e !== lastShown) S.peek = false; // spieken geldt voor één noot
+    lastShown = e;
+    applyFingerVisibility();
     const n = e.n;
     if (n.rest) {
       $('#monWritten').textContent = 'rust';
@@ -645,6 +689,11 @@
     if (e.silent && !n.rest) txt += ' · (overgebonden)';
     $('#monFinger').textContent = txt;
   }
+  function applyFingerVisibility() {
+    const c = $('#greepCell');
+    c.classList.toggle('verborgen', !S.showFinger);
+    c.classList.toggle('spiek', !S.showFinger && S.peek);
+  }
   function setValves(list) {
     document.querySelectorAll('.valve').forEach((v) => {
       v.classList.toggle('down', !!list && list.includes(Number(v.dataset.v)));
@@ -654,7 +703,8 @@
     $('#monMeasure').textContent = '–';
     const p = $('#monPass'); p.textContent = label; p.className = 'tag';
     $('#monWritten').textContent = '–'; $('#monSounding').textContent = '–';
-    $('#monFinger').textContent = 'greep'; $('#monDyn').textContent = '–';
+    $('#monFinger').textContent = '–'; $('#monDyn').textContent = '–'; $('#monDynSmall').textContent = '';
+    S.peek = false; applyFingerVisibility();
     setValves(null);
     markSection(null);
   }
@@ -696,7 +746,11 @@
       const strong = document.createElement('b'); strong.textContent = s.label;
       const span = document.createElement('span'); span.textContent = s.dc ? 'tot Fine' : `maat ${S.score.measures[s.mi].number}`;
       b.append(strong, span);
-      b.addEventListener('click', () => { if (s.k < 0) return; stopSilently(); play(s.k); });
+      b.addEventListener('click', () => {
+        if (s.k < 0) return;
+        const e = S.tl.events.find((x) => x.k === s.k && !x.n.grace);
+        if (e) selectEvent(e, true);
+      });
       s.btn = b;
       nav.append(b);
     }
@@ -793,8 +847,12 @@
    * ==================================================================== */
   function setPlayUI(on) {
     $('#btnPlay').classList.toggle('is-playing', on);
-    $('#lblPlay').textContent = on ? 'Pauze' : (S.evIdx > 0 ? 'Verder' : 'Speel');
-    $('#btnPlay').setAttribute('aria-label', on ? 'Pauzeren' : 'Afspelen');
+    let label = 'Speel';
+    if (on) label = 'Pauze';
+    else if (S.sel) label = 'Vanaf m.' + S.score.measures[S.sel.e.mi].number;
+    else if (S.evIdx > 0) label = 'Verder';
+    $('#lblPlay').textContent = label;
+    $('#btnPlay').setAttribute('aria-label', on ? 'Pauzeren' : label === 'Speel' ? 'Afspelen' : 'Afspelen ' + label);
   }
   let flashT = null;
   function flash(t) {
@@ -816,11 +874,16 @@
   });
   $('#chkMetro').addEventListener('change', (e) => { S.metro = e.target.checked; store.set('metro', S.metro); });
   $('#chkScroll').addEventListener('change', (e) => { S.autoScroll = e.target.checked; });
+  $('#chkFinger').addEventListener('change', (e) => {
+    S.showFinger = e.target.checked; S.peek = false; store.set('grepen', S.showFinger); applyFingerVisibility();
+  });
+  $('#btnPeek').addEventListener('click', () => { S.peek = true; applyFingerVisibility(); });
   $('#chkRepeats').addEventListener('change', (e) => {
     const wasPlaying = S.playing;
     const curMi = S.current ? S.current.mi : 0;
     if (wasPlaying) stopSilently();
     S.repeats = e.target.checked;
+    S.sel = null; clearHighlight();
     rebuild(); buildSections();
     let k = S.order.findIndex((o) => o.i >= curMi);
     S.evIdx = 0;
@@ -828,9 +891,10 @@
   });
   $('#pieceSelect').addEventListener('change', (e) => openPiece(e.target.value));
   window.addEventListener('keydown', (e) => {
-    if (e.code === 'Space' && !/INPUT|SELECT|BUTTON|TEXTAREA/.test(e.target.tagName)) {
-      e.preventDefault(); S.playing ? pause() : play();
-    }
+    if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+    if (e.code === 'Space') { if (e.target.tagName === 'BUTTON') return; e.preventDefault(); S.playing ? pause() : play(); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); stepNote(1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); stepNote(-1); }
   });
   let rT = null, lastW = 0;
   window.addEventListener('resize', () => {
@@ -845,6 +909,7 @@
     const vol = store.get('volume', 80);
     $('#rngVol').value = vol; $('#valVol').textContent = vol; audio.volume = vol / 100;
     S.metro = store.get('metro', false); $('#chkMetro').checked = S.metro;
+    S.showFinger = store.get('grepen', true); $('#chkFinger').checked = S.showFinger; applyFingerVisibility();
     await loadPieceList();
     const fromHash = location.hash.slice(1);
     if (PIECES.length) await openPiece(PIECES.some((p) => p.id === fromHash) ? fromHash : PIECES[0].id);
