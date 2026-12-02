@@ -1,0 +1,5 @@
+Opgehaald door .github/workflows/vendor.yml op 2026-12-02T14:35Z
+opensheetmusicdisplay 1.9.9 (BSD-3-Clause)
+soundfont-player 0.12.0 (MIT)
+trompetklanken: MusyngKite via gleitz/midi-js-soundfonts (CC BY-SA 3.0)
+lettertypes: Atkinson Hyperlegible, Fraunces via Fontsource (SIL Open Font License)
