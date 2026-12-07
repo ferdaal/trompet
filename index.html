@@ -45,10 +45,24 @@
         <span class="vh">Kies een stuk</span>
         <select id="pieceSelect" aria-label="Kies een stuk"></select>
       </label>
-      <button id="btnPrint" class="btn-print" type="button" title="Bladmuziek afdrukken op A4, of opslaan als PDF">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v4H7zM5 8h14a2 2 0 0 1 2 2v6h-4v5H7v-5H3v-6a2 2 0 0 1 2-2zm4 8v3h6v-3zm8-5.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></svg>
-        <span>Print A4</span>
-      </button>
+      <div class="print-wrap">
+        <button id="btnPrint" class="btn-print" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="printMenu" title="Bladmuziek afdrukken op A4, of opslaan als PDF">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v4H7zM5 8h14a2 2 0 0 1 2 2v6h-4v5H7v-5H3v-6a2 2 0 0 1 2-2zm4 8v3h6v-3zm8-5.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></svg>
+          <span>Print A4</span>
+          <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg>
+        </button>
+        <div id="printMenu" class="print-menu" role="menu" hidden>
+          <button type="button" role="menuitem" data-mode="groot">
+            <b>Grote noten</b>
+            <span>Zo groot mogelijk. Een nieuw blad begint bij een nieuw deel of na een rust.</span>
+          </button>
+          <button type="button" role="menuitem" data-mode="compact">
+            <b>Compact</b>
+            <span>Zo min mogelijk bladen. De noten worden kleiner.</span>
+          </button>
+          <p>Daarna zie je het voorbeeld in het printvenster.</p>
+        </div>
+      </div>
     </div>
   </div>
 </header>

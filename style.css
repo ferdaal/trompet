@@ -39,6 +39,16 @@ h1{font:800 clamp(22px,3.2vw,32px)/1.05 Fraunces,Georgia,serif;margin:0;letter-s
 .btn-print:hover{background:#ffffff1f}
 .btn-print:focus-visible{outline:3px solid var(--brass-l);outline-offset:2px}
 .btn-print[disabled]{opacity:.65;cursor:progress}
+.btn-print .caret{width:16px;height:16px;fill:#fff;margin-left:-4px}
+.print-wrap{position:relative}
+.print-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:40;width:290px;background:var(--paper,#fff);color:#2a1a1d;
+  border:1px solid var(--line,#ddd);border-radius:12px;box-shadow:0 10px 30px #0003;padding:6px}
+.print-menu button{display:block;width:100%;text-align:left;background:none;border:0;border-radius:8px;padding:10px 12px;cursor:pointer;color:inherit}
+.print-menu button:hover,.print-menu button:focus-visible{background:#7a162612;outline:none}
+.print-menu button b{display:block;font-size:15px}
+.print-menu button span{display:block;font-size:13px;color:var(--muted,#6b5a5d);margin-top:2px}
+.print-menu button.last b::after{content:' · laatst gekozen';font-weight:400;font-size:12px;color:var(--muted,#6b5a5d)}
+.print-menu p{margin:4px 12px 6px;font-size:12px;color:var(--muted,#6b5a5d)}
 
 /* ---------- printen (A4) ---------- */
 #printArea{position:fixed;left:-30000px;top:0;width:900px;background:#fff;pointer-events:none}

@@ -11,7 +11,7 @@
  */
 'use strict';
 {
-  const APP_VERSION = '2026-12-07.7'; // gelijk aan VERSION in sw.js (tools/bump_version.py)
+  const APP_VERSION = '2026-12-07.8'; // gelijk aan VERSION in sw.js (tools/bump_version.py)
   const $ = (s) => document.querySelector(s);
   const EPS = 1e-6;
 
@@ -1547,8 +1547,39 @@
    * op het scherm (inclusief "octaaf lager"-maten), zonder kleuren of knoppen,
    * en met alle maten en rusten zoals in de orkestpartij.
    * ==================================================================== */
-  const PRINT_ZOOM = 1.0;
-  async function renderPrint() {
+  // Twee indelingen, te kiezen bij Print A4:
+  //  'groot'   : noten zo groot mogelijk (100%); een nieuw blad begint bij een nieuw deel of na een rust,
+  //              nooit midden in een doorlopende passage. Laatste blad nooit met één regel.
+  //  'compact' : zo min mogelijk bladen; de noten worden zo groot als dan nog past (niet kleiner dan 65%).
+  const PRINT_ZOOM = 1.0, PRINT_MIN_ZOOM = 0.65;
+  const restOnlyM = (m) => m.notes.length > 0 && m.notes.every((n) => n.rest);
+  function goodBreaks() {
+    // maatnummers waar een nieuw blad netjes kan beginnen
+    const ms = S.score.measures, good = new Set();
+    ms.forEach((m, i) => {
+      const prev = ms[i - 1];
+      const sectionStart = m.dirs.some((d) => d.rehearsal || d.tempo ||
+        (d.words && d.bold && d.placement !== 'below' && /^[A-Z]/.test(d.words)));
+      const afterRest = prev && prev.notes.length && prev.notes[prev.notes.length - 1].rest;
+      const startsRest = m.notes.length && m.notes[0].rest;
+      if (i > 0 && (sectionStart || restOnlyM(m) || afterRest || startsRest)) good.add(String(m.number));
+    });
+    return good;
+  }
+  function withPageBreaks(xml, nums) {
+    if (!nums.size) return xml;
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    doc.querySelectorAll('part > measure').forEach((mEl) => {
+      if (!nums.has(mEl.getAttribute('number'))) return;
+      const pr = doc.createElement('print'); pr.setAttribute('new-page', 'yes');
+      mEl.insertBefore(pr, mEl.firstChild);
+    });
+    return new XMLSerializer().serializeToString(doc);
+  }
+  let printJob = 0;
+  async function renderPrint(mode) {
+    mode = mode === 'compact' ? 'compact' : 'groot';
+    printJob++;
     const area = $('#printArea');
     area.innerHTML = '';
     if (!S.xml || typeof opensheetmusicdisplay === 'undefined') return 0;
@@ -1558,28 +1589,71 @@
     const o = new opensheetmusicdisplay.OpenSheetMusicDisplay(host, {
       backend: 'svg', autoResize: false, drawTitle: true, drawSubtitle: true, drawComposer: true,
       drawLyricist: false, drawPartNames: false, drawPartAbbreviations: false, drawCredits: true,
-      drawMeasureNumbers: true, drawMeasureNumbersOnlyAtSystemStart: true,
+      drawMeasureNumbers: true, drawMeasureNumbersOnlyAtSystemStart: true, newPageFromXML: true,
       pageFormat: 'A4_P', pageBackgroundColor: '#FFFFFF', followCursor: false, autoBeam: false
     });
-    await o.load(applyLowering(S.xml, S.lowered));
+    const base = applyLowering(S.xml, S.lowered);
     const part = (S.piece && S.piece.part) || S.score.partName || '';
-    try { if (part && o.Sheet) o.Sheet.Subtitle = new opensheetmusicdisplay.Label(part); } catch (e) { /* zonder ondertitel */ }
-    // Een laatste blad met maar één regel is zonde: dan iets kleiner zetten (niet kleiner dan 85%)
-    const pagesInfo = () => {
-      const pg = (o.GraphicSheet && o.GraphicSheet.MusicPages) || [];
-      return { n: pg.length, last: pg.length ? pg[pg.length - 1].MusicSystems.length : 0 };
-    };
-    o.zoom = PRINT_ZOOM;
-    o.render();
-    const first = pagesInfo();
-    if (first.n > 1 && first.last < 2) {
-      let best = PRINT_ZOOM;
-      for (const z of [0.95, 0.9, 0.85]) {
-        o.zoom = z; o.render();
-        const pi = pagesInfo();
-        if (pi.n < first.n || pi.last >= 2) { best = z; break; }
+    let loaded = null;
+    const layout = async (xml, z) => {
+      if (xml !== loaded) {
+        await o.load(xml); loaded = xml;
+        try { if (part && o.Sheet) o.Sheet.Subtitle = new opensheetmusicdisplay.Label(part); } catch (e) { /* zonder ondertitel */ }
       }
-      if (o.zoom !== best) { o.zoom = best; o.render(); }
+      o.zoom = z; o.render();
+      const pg = (o.GraphicSheet && o.GraphicSheet.MusicPages) || [];
+      return pg.map((p) => ({
+        systems: p.MusicSystems.length,
+        first: String(p.MusicSystems[0] && p.MusicSystems[0].GraphicalMeasures[0][0] ?
+          p.MusicSystems[0].GraphicalMeasures[0][0].MeasureNumber : '')
+      }));
+    };
+
+    if (mode === 'compact') {
+      const nMin = (await layout(base, PRINT_MIN_ZOOM)).length;
+      let z = PRINT_ZOOM;
+      for (; z > PRINT_MIN_ZOOM + 0.001; z = Math.round((z - 0.05) * 100) / 100) {
+        if ((await layout(base, z)).length <= nMin) break;
+      }
+      await layout(base, Math.max(z, PRINT_MIN_ZOOM));
+    } else {
+      // Bladen laten beginnen op een nette plek (nieuw deel, na een rust), maar nooit ten koste van een
+      // extra blad: lukt dat niet op 100%, dan iets kleiner (tot 85%); anders de gewone indeling.
+      const good = goodBreaks(), num = (x) => parseInt(x, 10);
+      const plan = async (z) => {
+        const breaks = new Set(), accepted = new Set();
+        let xml = base, pages = await layout(xml, z);
+        for (let it = 0; it < 8; it++) {
+          const k = pages.findIndex((p, i) => i > 0 && !good.has(p.first) && !breaks.has(p.first) && !accepted.has(p.first));
+          if (k < 0) break;
+          const from = num(pages[k - 1].first), to = num(pages[k].first);
+          // de laatste nette plek op het vorige blad, zonder dat blad voor meer dan de helft leeg te laten
+          const cand = [...good].map(num).filter((g) => g > from && g < to && g - from >= (to - from) * 0.5).sort((x, y) => y - x)[0];
+          if (!cand) { accepted.add(pages[k].first); continue; }
+          breaks.add(String(cand));
+          xml = withPageBreaks(base, breaks);
+          pages = await layout(xml, z);
+        }
+        return { xml, pages, z };
+      };
+      const plain = await layout(base, PRINT_ZOOM);
+      const n0 = plain.length;
+      let pick = null;
+      for (const z of [PRINT_ZOOM, 0.95, 0.9, 0.85]) {
+        const r = await plan(z);
+        if (r.pages.length <= n0 && (r.pages.length < 2 || r.pages[r.pages.length - 1].systems >= 2 || r.pages.length < n0)) { pick = r; break; }
+      }
+      if (!pick) {
+        // geen nette indeling zonder extra blad: gewone indeling, en een laatste blad met één regel voorkomen
+        pick = { xml: base, z: PRINT_ZOOM };
+        if (n0 > 1 && plain[n0 - 1].systems < 2) {
+          for (const z of [0.95, 0.9, 0.85]) {
+            const pi = await layout(base, z);
+            if (pi.length < n0 || pi[pi.length - 1].systems >= 2) { pick.z = z; break; }
+          }
+        }
+      }
+      await layout(pick.xml, pick.z);
     }
     const prot = protectedTexts();
     host.querySelectorAll('svg').forEach((sv) => { try { declutter(sv, prot); } catch (e) { /* tekenen gaat voor */ } });
@@ -1595,27 +1669,53 @@
       area.appendChild(pg);
     });
     host.remove();
-    return pages.length;
+    return { pages: pages.length, zoom: o.zoom };
   }
-  async function printA4() {
-    const btn = $('#btnPrint');
-    btn.disabled = true;
+  async function printA4(mode) {
+    const btn = $('#btnPrint'), lbl = btn.querySelector('span'), old = lbl.textContent;
+    btn.disabled = true; lbl.textContent = 'Even klaarzetten…';
     try {
-      const n = await renderPrint();
-      if (!n) { flash('Afdrukken lukt niet: het notenschrift is niet geladen.'); return; }
+      const r = await renderPrint(mode);
+      if (!r || !r.pages) { flash('Afdrukken lukt niet: het notenschrift is niet geladen.'); return; }
       const t = document.title;
       document.title = [S.score.title, S.piece && S.piece.part].filter(Boolean).join(' - ');
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
       window.print();
       document.title = t;
     } catch (err) {
       flash('Afdrukken mislukt: ' + err.message);
     } finally {
-      btn.disabled = false;
+      btn.disabled = false; lbl.textContent = old;
     }
   }
-  $('#btnPrint').addEventListener('click', printA4);
-  window.addEventListener('afterprint', () => { setTimeout(() => { $('#printArea').innerHTML = ''; }, 500); });
+  const printMenu = $('#printMenu');
+  const closePrintMenu = () => { printMenu.hidden = true; $('#btnPrint').setAttribute('aria-expanded', 'false'); };
+  $('#btnPrint').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = printMenu.hidden;
+    printMenu.hidden = !open;
+    $('#btnPrint').setAttribute('aria-expanded', String(open));
+    if (open) {
+      const last = store.get('printMode', null);
+      printMenu.querySelectorAll('button').forEach((b) => b.classList.toggle('last', b.dataset.mode === last));
+      const fb = (last && printMenu.querySelector(`button[data-mode="${last}"]`)) || printMenu.querySelector('button');
+      fb.focus();
+    }
+  });
+  printMenu.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-mode]');
+    if (!b) return;
+    e.stopPropagation();
+    closePrintMenu();
+    store.set('printMode', b.dataset.mode);
+    printA4(b.dataset.mode);
+  });
+  document.addEventListener('click', (e) => { if (!printMenu.hidden && !printMenu.contains(e.target)) closePrintMenu(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !printMenu.hidden) { closePrintMenu(); $('#btnPrint').focus(); } });
+  window.addEventListener('afterprint', () => {
+    const job = printJob;   // niet leegmaken als er intussen al een nieuwe afdruk wordt klaargezet
+    setTimeout(() => { if (job === printJob) $('#printArea').innerHTML = ''; }, 500);
+  });
 
   /* ======================================================================
    * 12. OFFLINE (service worker), UPDATES EN INSTALLEREN

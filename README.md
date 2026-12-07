@@ -16,9 +16,15 @@ De bladmuziek in `pieces/` is uitsluitend bedoeld voor eigen studiegebruik; het 
 
 ## Afdrukken op A4
 
-De knop **Print A4** (rechtsboven, alleen op laptop/desktop) tekent het gekozen stuk opnieuw in A4-paginaformaat:
-titel, partij en componist bovenaan, alle maten en rusten zoals in de orkestpartij, geen kleuren of knoppen.
-Maten die op "octaaf lager" staan, worden zo afgedrukt. In het printvenster kun je ook "Opslaan als PDF" kiezen.
+De knop **Print A4** (rechtsboven, alleen op laptop/desktop) geeft twee keuzes; daarna opent het printvenster
+van de browser met het voorbeeld (ook "Opslaan als PDF" kan daar):
+
+- **Grote noten**: zo groot mogelijk (100%). Een nieuw blad begint bij een nieuw deel of na een rust, zolang dat
+  geen extra blad kost (desnoods tot 85% kleiner); een laatste blad met één regel wordt voorkomen.
+- **Compact**: zo min mogelijk bladen; de noten worden zo groot als dan nog past (niet kleiner dan 65%).
+
+Beide drukken alle maten en rusten af zoals in de orkestpartij, zonder kleuren of knoppen; maten die op
+"octaaf lager" staan, worden zo afgedrukt.
 
 ## Offline (installeerbare webapp)
 - `sw.js` bewaart de app, de bibliotheken, het trompetgeluid en alle stukken op het toestel.
