@@ -11,7 +11,7 @@
  */
 'use strict';
 {
-  const APP_VERSION = '2026-12-07.4'; // gelijk aan VERSION in sw.js (tools/bump_version.py)
+  const APP_VERSION = '2026-12-07.5'; // gelijk aan VERSION in sw.js (tools/bump_version.py)
   const $ = (s) => document.querySelector(s);
   const EPS = 1e-6;
 

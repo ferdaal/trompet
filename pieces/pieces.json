@@ -26,5 +26,12 @@
     "part": "Trumpet (Bb) 2",
     "file": "pieces/danza-fiera-trompet-2.musicxml",
     "tempo": 114
+  },
+  {
+    "id": "misirlou",
+    "title": "Misirlou",
+    "part": "Part 2 in Bes",
+    "file": "pieces/misirlou-part2.musicxml",
+    "tempo": 172
   }
 ]
