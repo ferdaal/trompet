@@ -11,7 +11,7 @@
  */
 'use strict';
 {
-  const APP_VERSION = '2026-12-07.2'; // gelijk aan VERSION in sw.js (tools/bump_version.py)
+  const APP_VERSION = '2026-12-07.3'; // gelijk aan VERSION in sw.js (tools/bump_version.py)
   const $ = (s) => document.querySelector(s);
   const EPS = 1e-6;
 
@@ -595,24 +595,38 @@
    * 7. NOTENBEELD (OpenSheetMusicDisplay) + OVERLAY
    * ==================================================================== */
   let osmd = null;
-  const G = { rects: [], notes: new Map(), ready: false };
+  const G = { rects: [], notes: new Map(), ready: false, shifts: [] };
 
   // OSMD 1.9.9 meet de ruimte onder/boven een balk door elke maat los op een canvas te tekenen.
   // Een overbinding naar de volgende maat wordt daarbij naar een niet-bestaand punt getekend,
   // wat een onzichtbare "piek" geeft en grote witte gaten tussen balken (scherm én papier).
-  // Echte inhoud van een trompetpartij komt nooit zo ver van de balk: pieken afkappen.
-  const SKY_MIN = -9, BOTTOM_MAX = 9.5;   // in balk-eenheden (een notenbalk is 4 hoog)
+  // Daarom: overbindingen niet meemeten, en als vangnet pieken afkappen die verder van de balk
+  // liggen dan een trompetpartij ooit komt.
+  const SKY_MIN = -6, BOTTOM_MAX = 8.5;   // in balk-eenheden (een notenbalk is 4 hoog)
   function patchOSMD() {
     const SB = window.opensheetmusicdisplay && opensheetmusicdisplay.SkyBottomLineCalculator &&
       opensheetmusicdisplay.SkyBottomLineCalculator.prototype;
     if (!SB || SB.__trompetFix || typeof SB.updateLines !== 'function') return;
+    // overbindingen niet meetekenen bij het meten (die naar een andere maat geven de piek)
+    const origCalc = SB.calculateLines;
+    if (typeof origCalc === 'function') {
+      SB.calculateLines = function (...args) {
+        const ms = (this.StaffLineParent && this.StaffLineParent.Measures) || [];
+        const saved = ms.map((m) => m.vfTies);
+        ms.forEach((m) => { if (Array.isArray(m.vfTies)) m.vfTies = []; });
+        try { return origCalc.apply(this, args); } finally { ms.forEach((m, i) => { m.vfTies = saved[i]; }); }
+      };
+    }
     const orig = SB.updateLines;
     SB.updateLines = function (...args) {
       orig.apply(this, args);
       try {
         const bl = this.BottomLine, sl = this.SkyLine;
-        if (bl) for (let i = 0; i < bl.length; i++) if (bl[i] > BOTTOM_MAX) bl[i] = BOTTOM_MAX;
-        if (sl) for (let i = 0; i < sl.length; i++) if (sl[i] < SKY_MIN) sl[i] = SKY_MIN;
+        // het begin van een balk bevat alleen de sleutel; een overbinding vanaf de vorige regel
+        // geeft daar een piek, dus daar strenger afkappen
+        const head = Math.round(3 * (this.SamplingUnit || 3));
+        if (bl) for (let i = 0; i < bl.length; i++) { const m = i < head ? 6 : BOTTOM_MAX; if (bl[i] > m) bl[i] = m; }
+        if (sl) for (let i = 0; i < sl.length; i++) { const m = i < head ? -2.5 : SKY_MIN; if (sl[i] < m) sl[i] = m; }
       } catch (e) { /* ongewijzigd laten */ }
     };
     SB.__trompetFix = true;
@@ -641,11 +655,215 @@
     status.textContent = '';
   }
 
+  /* Opruimen na het tekenen (scherm én papier). OSMD houdt bij oefenletters (kaders) en bij
+   * dynamiek onder een balk niet altijd rekening met wat er al staat: kaders vallen over het
+   * cijfer van een meermaatse rust of over een tekst als "Warmly", en een ff of p kan ver onder
+   * de balk belanden. Hier meten we wat er werkelijk getekend is en schuiven we alleen
+   * oefenletters omhoog en dynamiek omhoog naar de balk. Noten verschuiven nooit. */
+  const DYN_TXT = new Set(['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'sf', 'sfz', 'sffz', 'fp', 'rfz']);
+  function declutter(svg) {
+    if (!svg) return [];
+    const items = [];
+    for (const el of svg.querySelectorAll('path, rect, text')) {
+      if (el.tagName === 'path' && !el.getAttribute('d')) continue;
+      let b;
+      try { b = el.getBBox(); } catch (e) { continue; }
+      if (!b || (b.width === 0 && b.height === 0)) continue;
+      items.push({ el, x0: b.x, x1: b.x + b.width, y0: b.y, y1: b.y + b.height });
+    }
+    // notenbalken: groepjes van 5 lange, platte lijnen
+    const lines = items.filter((i) => i.y1 - i.y0 <= 1.6 && i.x1 - i.x0 >= 60);
+    const lineSet = new Set(lines.map((l) => l.el));
+    lines.sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
+    const staves = [];
+    for (const l of lines) {
+      const st = staves.find((s) => Math.abs(s.x0 - l.x0) < 3 && l.y0 - s.y1 > 0.5 && l.y0 - s.y1 < 30 && s.n < 5);
+      if (st) { st.y1 = l.y0; st.n++; st.x1 = Math.max(st.x1, l.x1); }
+      else staves.push({ x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y0, n: 1 });
+    }
+    const real = staves.filter((s) => s.n === 5);
+    if (!real.length) return [];
+    const space = (real[0].y1 - real[0].y0) / 4;
+    const pad = space * 0.35;
+    const obstacles = items.filter((i) => !lineSet.has(i.el));
+    const overlapX = (a, b) => a.x0 < b.x1 && b.x0 < a.x1;
+    const moveY = (el, dy) => {
+      if (!('otf' in el.dataset)) el.dataset.otf = el.getAttribute('transform') || '';
+      const cur = (parseFloat(el.dataset.dy) || 0) + dy;
+      el.dataset.dy = String(cur);
+      el.setAttribute('transform', `translate(0,${cur.toFixed(2)}) ${el.dataset.otf}`.trim());
+    };
+    const shiftEl = (el, dy) => {
+      const y = parseFloat(el.getAttribute('y'));
+      if (!isNaN(y)) el.setAttribute('y', String(y + dy));
+    };
+
+    // 0. tekst die buiten het blad valt (bijv. een lange copyrightregel): kleiner en gecentreerd
+    const vb = svg.viewBox && svg.viewBox.baseVal;
+    const W = vb && vb.width ? vb.width : parseFloat(svg.getAttribute('width')) || 0;
+    if (W) {
+      for (const it of items) {
+        if (it.el.tagName !== 'text' || (it.x0 >= 0 && it.x1 <= W)) continue;
+        const w = it.x1 - it.x0, f = (W * 0.92) / w;
+        if (!(f > 0 && f < 1)) continue;
+        const fs = parseFloat(it.el.getAttribute('font-size')) || parseFloat(getComputedStyle(it.el).fontSize) || 12;
+        const unit = String(it.el.getAttribute('font-size') || '').replace(/[0-9.]/g, '') || 'px';
+        it.el.setAttribute('font-size', (fs * f).toFixed(2) + unit);
+        const nb = it.el.getBBox();
+        const x = parseFloat(it.el.getAttribute('x')) || 0;
+        it.el.setAttribute('x', String(x + ((W - nb.width) / 2 - nb.x)));
+      }
+    }
+
+    // 1. oefenletters: kader + tekst omhoog tot ze nergens meer overheen vallen
+    for (const r of svg.querySelectorAll('rect')) {
+      if (r.getAttribute('fill') !== 'none') continue;
+      let t = r.nextElementSibling, k = 0;
+      while (t && t.tagName !== 'text' && k++ < 3) t = t.nextElementSibling;
+      if (!t || t.tagName !== 'text') continue;
+      const own = obstacles.filter((o) => o.el === r || o.el === t);
+      if (own.length < 2) continue;
+      const box = { x0: Math.min(...own.map((o) => o.x0)), x1: Math.max(...own.map((o) => o.x1)),
+        y0: Math.min(...own.map((o) => o.y0)), y1: Math.max(...own.map((o) => o.y1)) };
+      let total = 0;
+      for (let it = 0; it < 10; it++) {
+        const b = { x0: box.x0 - pad, x1: box.x1 + pad, y0: box.y0 + total - pad, y1: box.y1 + total + pad };
+        const hits = obstacles.filter((o) => o.el !== r && o.el !== t && overlapX(o, b) && o.y0 < b.y1 && b.y0 < o.y1);
+        if (!hits.length) break;
+        total += Math.min(...hits.map((h) => h.y0)) - pad - (box.y1 + total);
+      }
+      if (total < -0.5 && total > -space * 8) {
+        shiftEl(r, total); shiftEl(t, total);
+        own.forEach((o) => { o.y0 += total; o.y1 += total; });
+      }
+    }
+
+    // 2. crescendo/decrescendo-vorken onder de balk: omhoog tot net onder de noten
+    const isWedge = (i) => /\bvf-line\b/.test((i.el.parentNode && i.el.parentNode.getAttribute('class')) || '');
+    const wedgeParts = obstacles.filter(isWedge).sort((a, b) => a.x0 - b.x0);
+    const wedges = [];
+    for (const w of wedgeParts) {
+      const g = wedges.find((c) => overlapX(c, w) && Math.abs((c.y0 + c.y1) / 2 - (w.y0 + w.y1) / 2) < space * 2.5);
+      if (g) { g.parts.push(w); g.x0 = Math.min(g.x0, w.x0); g.x1 = Math.max(g.x1, w.x1); g.y0 = Math.min(g.y0, w.y0); g.y1 = Math.max(g.y1, w.y1); }
+      else wedges.push({ parts: [w], x0: w.x0, x1: w.x1, y0: w.y0, y1: w.y1 });
+    }
+    for (const g of wedges) {
+      const cx = (g.x0 + g.x1) / 2;
+      const st = real.filter((s) => s.x0 - 5 <= cx && cx <= s.x1 + 5 && s.y1 < g.y0 && g.y0 - s.y1 < space * 12)
+        .sort((a, b) => b.y1 - a.y1)[0];
+      if (!st) continue;
+      let floor = st.y1;
+      for (const o of obstacles) {
+        if (isWedge(o)) continue;
+        if (!(o.x0 < g.x1 && g.x0 < o.x1)) continue;
+        if (o.y1 <= st.y0 || o.y0 >= g.y0) continue;
+        floor = Math.max(floor, o.y1);
+      }
+      const dy = floor + pad * 2 - g.y0;
+      if (dy < -space * 0.6) {
+        for (const pt of g.parts) {
+          moveY(pt.el, dy);
+          pt.y0 += dy; pt.y1 += dy;
+        }
+      }
+    }
+
+    // 3. dynamiek onder de balk: omhoog tot net onder het laagste wat erboven staat
+    for (const tx of svg.querySelectorAll('text')) {
+      if (!DYN_TXT.has(tx.textContent.trim())) continue;
+      const me = obstacles.find((o) => o.el === tx);
+      if (!me) continue;
+      const cx = (me.x0 + me.x1) / 2;
+      const st = real.filter((s) => s.x0 - 5 <= cx && cx <= s.x1 + 5 && s.y1 < me.y0 && me.y0 - s.y1 < space * 12)
+        .sort((a, b) => b.y1 - a.y1)[0];
+      if (!st) continue;
+      let floor = st.y1;
+      for (const o of obstacles) {
+        if (o === me || o.el.tagName === 'text' && o.el.textContent === tx.textContent && Math.abs(o.y0 - me.y0) < 1) continue;
+        if (!(o.x0 < me.x1 + pad && me.x0 - pad < o.x1)) continue;
+        if (o.y1 <= st.y0 || o.y0 >= me.y0) continue;   // alleen wat tussen balk en dynamiek staat
+        floor = Math.max(floor, o.y1);
+      }
+      const dy = floor + pad * 2 - me.y0;
+      if (dy < -space * 0.6) {
+        shiftEl(tx, dy);
+        me.y0 += dy; me.y1 += dy;
+      }
+    }
+
+    // 3b. een vork die over een dynamiekteken valt, schuift eronder
+    for (const g of wedges) {
+      const gb = { x0: g.x0, x1: g.x1, y0: Math.min(...g.parts.map((p) => p.y0)), y1: Math.max(...g.parts.map((p) => p.y1)) };
+      for (const o of obstacles) {
+        if (o.el.tagName !== 'text' || !DYN_TXT.has(o.el.textContent.trim())) continue;
+        if (!(o.x0 < gb.x1 && gb.x0 < o.x1 && o.y0 < gb.y1 && gb.y0 < o.y1)) continue;
+        const dy = o.y1 + pad - gb.y0;
+        if (dy > 0) { for (const pt of g.parts) { moveY(pt.el, dy); pt.y0 += dy; pt.y1 += dy; } gb.y0 += dy; gb.y1 += dy; }
+      }
+    }
+
+    // 4. regelafstand: na het opruimen staat er vaak meer wit tussen de balken dan nodig.
+    //    Elke balk (met alles wat erbij hoort) schuift omhoog tot een vaste, rustige afstand.
+    const systems = [];
+    for (const st of real) {
+      const g = systems.find((x) => Math.abs(x.y0 - st.y0) < 2);
+      if (g) { g.x0 = Math.min(g.x0, st.x0); g.x1 = Math.max(g.x1, st.x1); }
+      else systems.push({ y0: st.y0, y1: st.y1, x0: st.x0, x1: st.x1, items: [] });
+    }
+    systems.sort((a, b) => a.y0 - b.y0);
+    if (systems.length < 2) return [];
+    const last = systems[systems.length - 1];
+    for (const it of items) {
+      const c = (it.y0 + it.y1) / 2;
+      if (c > last.y1 + space * 14) continue;          // voettekst onderaan het blad blijft staan
+      let k = systems.length - 1;
+      for (let i = 0; i < systems.length - 1; i++) {
+        if (c >= systems[i + 1].y0) continue;
+        // tekst tussen twee balken (tempo, D.C., oefenletter) hoort bij de balk eronder,
+        // behalve dynamiek en aanwijzingen als cresc./rit. die bij de balk erboven horen
+        const t = it.el.tagName === 'text' ? it.el.textContent.trim() : '';
+        const toNext = t && c > systems[i].y1 && !DYN_TXT.has(t) && !/^(cresc|decresc|dim|rit|rall|poco|molto|sempre|a tempo)/i.test(t);
+        k = toNext || c >= (systems[i].y1 + systems[i + 1].y0) / 2 ? i + 1 : i;
+        break;
+      }
+      systems[k].items.push(it);
+    }
+    const gap = space * 2.5;
+    const shifts = [];
+    let prevBottom = null, prevShift = 0;
+    for (const sy of systems) {
+      if (!sy.items.length) continue;
+      const top = Math.min(...sy.items.map((i) => i.y0));
+      const bot = Math.max(...sy.items.map((i) => i.y1));
+      let sh = 0;
+      if (prevBottom !== null) sh = Math.min(0, prevShift, prevBottom + gap - top);
+      if (sh < -0.5) for (const it of sy.items) moveY(it.el, sh);
+      shifts.push({ y0: sy.y0, y1: sy.y1, top, bottom: bot, dy: sh < -0.5 ? sh : 0 });
+      prevBottom = bot + (sh < -0.5 ? sh : 0); prevShift = sh;
+    }
+    return shifts;
+  }
+
   function layout() {
     if (!osmd || !osmd.Sheet) return;
     const w = $('#scoreWrap').clientWidth;
     osmd.zoom = Math.max(0.55, Math.min(1.1, w / 1000));
     osmd.render();
+    G.shifts = [];
+    try {
+      const svg = $('#osmd svg');
+      const raw = declutter(svg) || [];
+      // declutter rekent in SVG-eenheden; de overlay in pixels
+      const vb = svg.viewBox && svg.viewBox.baseVal;
+      const k = vb && vb.width ? parseFloat(svg.getAttribute('width')) / vb.width : 1;
+      G.shifts = raw.map((z) => ({ y0: z.y0 * k, y1: z.y1 * k, dy: z.dy * k }));
+      const end = raw.length ? raw[raw.length - 1].dy : 0;
+      if (end < 0 && vb && vb.height) {   // het weggehaalde wit onderaan ook echt weghalen
+        const [vx, vy, vw, vh] = [vb.x, vb.y, vb.width, vb.height];
+        svg.setAttribute('viewBox', `${vx} ${vy} ${vw} ${vh + end}`);
+        svg.setAttribute('height', String((vh + end) * k));
+      }
+    } catch (e) { G.shifts = []; /* tekenen gaat voor */ }
     mapGraphics();
     if (S.current) highlight(S.current, S.sel ? 'sel' : undefined);
   }
@@ -661,7 +879,10 @@
       const mi = src.indexOf(gm.parentSourceMeasure);
       if (mi < 0) continue;
       const p = gm.PositionAndShape;
-      G.rects[mi] = { x: p.AbsolutePosition.x * U, y: p.AbsolutePosition.y * U, w: p.Size.width * U, h: 4 * U, U };
+      let ry = p.AbsolutePosition.y * U;
+      const sh = (G.shifts || []).find((z) => ry > z.y0 - 2 * U && ry < z.y1 + 2 * U);
+      if (sh) ry += sh.dy;
+      G.rects[mi] = { x: p.AbsolutePosition.x * U, y: ry, w: p.Size.width * U, h: 4 * U, U };
       const sm = S.score.measures[mi];
       if (!sm) continue;
       for (const se of gm.staffEntries || []) {
@@ -1231,6 +1452,7 @@
     try { if (part && o.Sheet) o.Sheet.Subtitle = new opensheetmusicdisplay.Label(part); } catch (e) { /* zonder ondertitel */ }
     o.zoom = PRINT_ZOOM;
     o.render();
+    host.querySelectorAll('svg').forEach((sv) => { try { declutter(sv); } catch (e) { /* tekenen gaat voor */ } });
     const pages = [...host.querySelectorAll('svg')];
     // elke pagina in een eigen blok, zodat de browser precies per A4-vel afbreekt
     pages.forEach((svg) => {
@@ -1325,5 +1547,5 @@
   window.addEventListener('appinstalled', () => { $('#btnInstall').hidden = true; });
 
   // voor tests
-  window.__speler = { renderPrint, parseScore, buildOrder, buildTimeline, soundingSpelling, dutchName, S };
+  window.__speler = { G, renderPrint, parseScore, buildOrder, buildTimeline, soundingSpelling, dutchName, S };
 }
