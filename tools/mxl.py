@@ -15,7 +15,7 @@ Per maat een string met tokens, gescheiden door spaties:
 Opties per maat (keyword-argumenten van m()):
   time=(3,4)  key=-1  words='Trio' (vet, boven)  tempo=114 (metronoomgetal ♩=, ook voor afspelen)  italic='legato' (boven)  rehearsal='58'
   dyn='f'  below='rit.' (cursief onder de balk)  wedge='crescendo'|'diminuendo' (over de hele maat)  repeat_fwd  repeat_bwd
-  ending=(1,'stop') (volta van één maat)  ending_start=1 + ending_end=(1,'stop') (volta over meer maten)  bar='light-light'|'light-heavy'  fine  dc  multirest=8  pickup (opmaat)
+  tie_in (eerste noot is overgebonden vanuit de maat vóór de volta)  ending=(1,'stop') (volta van één maat)  ending_start=1 + ending_end=(1,'stop') (volta over meer maten)  bar='light-light'|'light-heavy'  fine  dc  multirest=8  pickup (opmaat)
 """
 import re, sys
 from xml.sax.saxutils import escape
@@ -181,6 +181,8 @@ class Piece:
             measure_len = beats * DIV * 4 // beat_type
             key_alt = {st: (1 if key > 0 else -1) for st in (('F', 'C', 'G', 'D', 'A', 'E', 'B')[:key] if key > 0 else ('B', 'E', 'A', 'D', 'G', 'C', 'F')[:-key])}
             meas_acc, tup_count, total = {}, 0, 0
+            if o.get('tie_in'):
+                tie_open = True  # overbinding loopt door vanuit de maat vóór de volta (2e keer)
             for n in notes:
                 if 'dir' in n:
                     a('      ' + self.direction(n['dir'])); continue

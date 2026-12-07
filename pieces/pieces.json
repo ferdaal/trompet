@@ -1,9 +1,9 @@
 [
   {
-    "id": "eurovisie-mars",
+    "id": "eurovisie-mars-piston",
     "title": "Eurovisie Mars",
-    "part": "2e Trompet in Bes",
-    "file": "pieces/eurovisie-mars-2e-trompet.musicxml",
+    "part": "2e Piston in Bes",
+    "file": "pieces/eurovisie-mars-2e-piston.musicxml",
     "tempo": 112
   },
   {
