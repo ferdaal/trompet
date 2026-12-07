@@ -14,6 +14,12 @@ Bladmuziek wordt getekend met [OpenSheetMusicDisplay](https://opensheetmusicdisp
 
 De bladmuziek in `pieces/` is uitsluitend bedoeld voor eigen studiegebruik; het auteursrecht ligt bij de uitgever.
 
+## Afdrukken op A4
+
+De knop **Print A4** (rechtsboven, alleen op laptop/desktop) tekent het gekozen stuk opnieuw in A4-paginaformaat:
+titel, partij en componist bovenaan, alle maten en rusten zoals in de orkestpartij, geen kleuren of knoppen.
+Maten die op "octaaf lager" staan, worden zo afgedrukt. In het printvenster kun je ook "Opslaan als PDF" kiezen.
+
 ## Offline (installeerbare webapp)
 - `sw.js` bewaart de app, de bibliotheken, het trompetgeluid en alle stukken op het toestel.
 - **Bij elke publicatie** `python3 tools/bump_version.py` draaien. Telefoons zien de nieuwe versie bij het openen met

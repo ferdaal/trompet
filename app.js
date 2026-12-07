@@ -11,7 +11,7 @@
  */
 'use strict';
 {
-  const APP_VERSION = '2026-12-07.1'; // gelijk aan VERSION in sw.js (tools/bump_version.py)
+  const APP_VERSION = '2026-12-07.2'; // gelijk aan VERSION in sw.js (tools/bump_version.py)
   const $ = (s) => document.querySelector(s);
   const EPS = 1e-6;
 
@@ -597,6 +597,27 @@
   let osmd = null;
   const G = { rects: [], notes: new Map(), ready: false };
 
+  // OSMD 1.9.9 meet de ruimte onder/boven een balk door elke maat los op een canvas te tekenen.
+  // Een overbinding naar de volgende maat wordt daarbij naar een niet-bestaand punt getekend,
+  // wat een onzichtbare "piek" geeft en grote witte gaten tussen balken (scherm én papier).
+  // Echte inhoud van een trompetpartij komt nooit zo ver van de balk: pieken afkappen.
+  const SKY_MIN = -9, BOTTOM_MAX = 9.5;   // in balk-eenheden (een notenbalk is 4 hoog)
+  function patchOSMD() {
+    const SB = window.opensheetmusicdisplay && opensheetmusicdisplay.SkyBottomLineCalculator &&
+      opensheetmusicdisplay.SkyBottomLineCalculator.prototype;
+    if (!SB || SB.__trompetFix || typeof SB.updateLines !== 'function') return;
+    const orig = SB.updateLines;
+    SB.updateLines = function (...args) {
+      orig.apply(this, args);
+      try {
+        const bl = this.BottomLine, sl = this.SkyLine;
+        if (bl) for (let i = 0; i < bl.length; i++) if (bl[i] > BOTTOM_MAX) bl[i] = BOTTOM_MAX;
+        if (sl) for (let i = 0; i < sl.length; i++) if (sl[i] < SKY_MIN) sl[i] = SKY_MIN;
+      } catch (e) { /* ongewijzigd laten */ }
+    };
+    SB.__trompetFix = true;
+  }
+
   async function renderScore(xml, quiet) {
     G.ready = false;
     const status = $('#scoreStatus');
@@ -606,6 +627,7 @@
       return;
     }
     if (!quiet) { status.textContent = 'Bladmuziek tekenen…'; status.className = 'score-status'; }
+    patchOSMD();
     if (!osmd) {
       osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay($('#osmd'), {
         backend: 'svg', autoResize: false, drawTitle: true, drawSubtitle: false, drawComposer: true,
@@ -1185,6 +1207,65 @@
   })();
 
   /* ======================================================================
+   * 11b. PRINTEN OP A4
+   * Eigen, onzichtbare OSMD-weergave in paginaformaat A4: zelfde noten als
+   * op het scherm (inclusief "octaaf lager"-maten), zonder kleuren of knoppen,
+   * en met alle maten en rusten zoals in de orkestpartij.
+   * ==================================================================== */
+  const PRINT_ZOOM = 1.0;
+  async function renderPrint() {
+    const area = $('#printArea');
+    area.innerHTML = '';
+    if (!S.xml || typeof opensheetmusicdisplay === 'undefined') return 0;
+    patchOSMD();
+    const host = document.createElement('div');
+    area.appendChild(host);
+    const o = new opensheetmusicdisplay.OpenSheetMusicDisplay(host, {
+      backend: 'svg', autoResize: false, drawTitle: true, drawSubtitle: true, drawComposer: true,
+      drawLyricist: false, drawPartNames: false, drawPartAbbreviations: false, drawCredits: true,
+      drawMeasureNumbers: true, drawMeasureNumbersOnlyAtSystemStart: true,
+      pageFormat: 'A4_P', pageBackgroundColor: '#FFFFFF', followCursor: false, autoBeam: false
+    });
+    await o.load(applyLowering(S.xml, S.lowered));
+    const part = (S.piece && S.piece.part) || S.score.partName || '';
+    try { if (part && o.Sheet) o.Sheet.Subtitle = new opensheetmusicdisplay.Label(part); } catch (e) { /* zonder ondertitel */ }
+    o.zoom = PRINT_ZOOM;
+    o.render();
+    const pages = [...host.querySelectorAll('svg')];
+    // elke pagina in een eigen blok, zodat de browser precies per A4-vel afbreekt
+    pages.forEach((svg) => {
+      const w = svg.getAttribute('width'), h = svg.getAttribute('height');
+      if (w && h && !svg.getAttribute('viewBox')) svg.setAttribute('viewBox', `0 0 ${parseFloat(w)} ${parseFloat(h)}`);
+      svg.setAttribute('preserveAspectRatio', 'xMidYMin meet');
+      const pg = document.createElement('div');
+      pg.className = 'pg';
+      pg.appendChild(svg);
+      area.appendChild(pg);
+    });
+    host.remove();
+    return pages.length;
+  }
+  async function printA4() {
+    const btn = $('#btnPrint');
+    btn.disabled = true;
+    try {
+      const n = await renderPrint();
+      if (!n) { flash('Afdrukken lukt niet: het notenschrift is niet geladen.'); return; }
+      const t = document.title;
+      document.title = [S.score.title, S.piece && S.piece.part].filter(Boolean).join(' - ');
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      window.print();
+      document.title = t;
+    } catch (err) {
+      flash('Afdrukken mislukt: ' + err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  $('#btnPrint').addEventListener('click', printA4);
+  window.addEventListener('afterprint', () => { setTimeout(() => { $('#printArea').innerHTML = ''; }, 500); });
+
+  /* ======================================================================
    * 12. OFFLINE (service worker), UPDATES EN INSTALLEREN
    * ==================================================================== */
   async function updateOfflineInfo() {
@@ -1244,5 +1325,5 @@
   window.addEventListener('appinstalled', () => { $('#btnInstall').hidden = true; });
 
   // voor tests
-  window.__speler = { parseScore, buildOrder, buildTimeline, soundingSpelling, dutchName, S };
+  window.__speler = { renderPrint, parseScore, buildOrder, buildTimeline, soundingSpelling, dutchName, S };
 }

@@ -40,10 +40,16 @@
         <p id="pieceSub" class="sub">Stuk laden…</p>
       </div>
     </div>
-    <label class="picker">
-      <span class="vh">Kies een stuk</span>
-      <select id="pieceSelect" aria-label="Kies een stuk"></select>
-    </label>
+    <div class="top-actions">
+      <label class="picker">
+        <span class="vh">Kies een stuk</span>
+        <select id="pieceSelect" aria-label="Kies een stuk"></select>
+      </label>
+      <button id="btnPrint" class="btn-print" type="button" title="Bladmuziek afdrukken op A4, of opslaan als PDF">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v4H7zM5 8h14a2 2 0 0 1 2 2v6h-4v5H7v-5H3v-6a2 2 0 0 1 2-2zm4 8v3h6v-3zm8-5.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></svg>
+        <span>Print A4</span>
+      </button>
+    </div>
   </div>
 </header>
 
@@ -152,6 +158,9 @@
     <p id="audioStatus" class="audio-status">Trompetgeluid nog niet geladen</p>
   </div>
 </footer>
+
+<div id="printArea" aria-hidden="true"></div>
+<p id="printHint" class="print-hint">Gebruik de knop <b>Print A4</b> bovenaan de oefenspeler om de bladmuziek netjes op A4 af te drukken.</p>
 
 <script src="app.js"></script>
 </body>
