@@ -11,7 +11,7 @@
  */
 'use strict';
 {
-  const APP_VERSION = '2026-12-07.9'; // gelijk aan VERSION in sw.js (tools/bump_version.py)
+  const APP_VERSION = '2026-12-07.10'; // gelijk aan VERSION in sw.js (tools/bump_version.py)
   const $ = (s) => document.querySelector(s);
   const EPS = 1e-6;
 
@@ -630,6 +630,18 @@
       } catch (e) { /* ongewijzigd laten */ }
     };
     SB.__trompetFix = true;
+
+    // Vóór een gedwongen nieuw blad (alleen bij het afdrukken) rekt OSMD de regel ervoor uit tot de volle
+    // breedte, ook als er maar twee of drie maten op staan. Zo'n regel afsluiten als een slotregel:
+    // de maten houden hun gewone breedte.
+    const MSB = opensheetmusicdisplay.MusicSystemBuilder && opensheetmusicdisplay.MusicSystemBuilder.prototype;
+    if (MSB && !MSB.__trompetFix && typeof MSB.finalizeCurrentAndCreateNewSystem === 'function') {
+      const origFin = MSB.finalizeCurrentAndCreateNewSystem;
+      MSB.finalizeCurrentAndCreateNewSystem = function (measures, isPartEnd, checkExtra, newPage) {
+        return origFin.call(this, measures, isPartEnd || newPage === true, checkExtra, newPage);
+      };
+      MSB.__trompetFix = true;
+    }
   }
 
   async function renderScore(xml, quiet) {
@@ -1602,10 +1614,12 @@
       }
       o.zoom = z; o.render();
       const pg = (o.GraphicSheet && o.GraphicSheet.MusicPages) || [];
+      const firstOf = (sy) => String(sy && sy.GraphicalMeasures[0] && sy.GraphicalMeasures[0][0] ?
+        sy.GraphicalMeasures[0][0].MeasureNumber : '');
       return pg.map((p) => ({
         systems: p.MusicSystems.length,
-        first: String(p.MusicSystems[0] && p.MusicSystems[0].GraphicalMeasures[0][0] ?
-          p.MusicSystems[0].GraphicalMeasures[0][0].MeasureNumber : '')
+        first: firstOf(p.MusicSystems[0]),
+        starts: p.MusicSystems.map(firstOf)      // eerste maat van elke regel op dit blad
       }));
     };
 
@@ -1628,7 +1642,9 @@
           if (k < 0) break;
           const from = num(pages[k - 1].first), to = num(pages[k].first);
           // de laatste nette plek op het vorige blad, zonder dat blad voor meer dan de helft leeg te laten
-          const cand = [...good].map(num).filter((g) => g > from && g < to && g - from >= (to - from) * 0.5).sort((x, y) => y - x)[0];
+          // (de regel vóór zo'n afbreking wordt niet uitgerekt: zie patchOSMD)
+          const cand = [...good].map(num)
+            .filter((g) => g > from && g < to && g - from >= (to - from) * 0.5).sort((x, y) => y - x)[0];
           if (!cand) { accepted.add(pages[k].first); continue; }
           breaks.add(String(cand));
           xml = withPageBreaks(base, breaks);
