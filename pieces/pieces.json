@@ -33,5 +33,12 @@
     "part": "Part 2 in Bes",
     "file": "pieces/misirlou-part2.musicxml",
     "tempo": 172
+  },
+  {
+    "id": "pirates",
+    "title": "Pirates of the Caribbean",
+    "part": "Part 2 in Bes",
+    "file": "pieces/pirates-part2.musicxml",
+    "tempo": 100
   }
 ]

@@ -11,7 +11,7 @@
  */
 'use strict';
 {
-  const APP_VERSION = '2026-12-07.6'; // gelijk aan VERSION in sw.js (tools/bump_version.py)
+  const APP_VERSION = '2026-12-07.7'; // gelijk aan VERSION in sw.js (tools/bump_version.py)
   const $ = (s) => document.querySelector(s);
   const EPS = 1e-6;
 
@@ -1564,8 +1564,23 @@
     await o.load(applyLowering(S.xml, S.lowered));
     const part = (S.piece && S.piece.part) || S.score.partName || '';
     try { if (part && o.Sheet) o.Sheet.Subtitle = new opensheetmusicdisplay.Label(part); } catch (e) { /* zonder ondertitel */ }
+    // Een laatste blad met maar één regel is zonde: dan iets kleiner zetten (niet kleiner dan 85%)
+    const pagesInfo = () => {
+      const pg = (o.GraphicSheet && o.GraphicSheet.MusicPages) || [];
+      return { n: pg.length, last: pg.length ? pg[pg.length - 1].MusicSystems.length : 0 };
+    };
     o.zoom = PRINT_ZOOM;
     o.render();
+    const first = pagesInfo();
+    if (first.n > 1 && first.last < 2) {
+      let best = PRINT_ZOOM;
+      for (const z of [0.95, 0.9, 0.85]) {
+        o.zoom = z; o.render();
+        const pi = pagesInfo();
+        if (pi.n < first.n || pi.last >= 2) { best = z; break; }
+      }
+      if (o.zoom !== best) { o.zoom = best; o.render(); }
+    }
     const prot = protectedTexts();
     host.querySelectorAll('svg').forEach((sv) => { try { declutter(sv, prot); } catch (e) { /* tekenen gaat voor */ } });
     const pages = [...host.querySelectorAll('svg')];

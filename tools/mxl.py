@@ -13,7 +13,7 @@ Per maat een string met tokens, gescheiden door spaties:
                    {|} einde haarspeld, elke andere tekst = cursieve tekst onder de balk ({rit.}, {cresc.})
 
 Opties per maat (keyword-argumenten van m()):
-  time=(3,4)  key=-1  words='Trio' (vet, boven)  tempo=114 (metronoomgetal ♩=, ook voor afspelen)  italic='legato' (boven)  rehearsal='58'
+  time=(3,4)  key=-1  words='Trio' (vet, boven)  tempo=114 (metronoomgetal ♩=, ook voor afspelen; tellen per minuut, in 6/8 met tempo_unit='♩.')  italic='legato' (boven)  rehearsal='58'
   dyn='f'  below='rit.' (cursief onder de balk)  wedge='crescendo'|'diminuendo' (over de hele maat)  repeat_fwd  repeat_bwd
   tie_in (eerste noot is overgebonden vanuit de maat vóór de volta)  ending=(1,'stop') (volta van één maat)  ending_start=1 + ending_end=(1,'stop') (volta over meer maten)  bar='light-light'|'light-heavy'  fine  dc  multirest=8  pickup (opmaat)
 """
@@ -167,7 +167,8 @@ class Piece:
                 a(f'      <direction placement="above"><direction-type><rehearsal enclosure="square" font-weight="bold">{escape(o["rehearsal"])}</rehearsal></direction-type></direction>')
             if o.get('words') or o.get('tempo'):
                 # metronoomgetal in dezelfde tekstregel: OSMD zet een los metronoom-element over de tekst heen
-                txt = (o.get('words') or '') + (f'  ♩ = {o["tempo"]}' if o.get('tempo') else '')
+                # tempo telt in tellen per minuut; in 6/8 is de tel een gepunteerde kwart (tempo_unit='♩.')
+                txt = (o.get('words') or '') + (f'  {o.get("tempo_unit", "♩")} = {o["tempo"]}' if o.get('tempo') else '')
                 snd = f'<sound tempo="{o["tempo"]}"/>' if o.get('tempo') else ''
                 a(f'      <direction placement="above"><direction-type><words font-weight="bold" font-size="12">{escape(txt.strip())}</words></direction-type>{snd}</direction>')
             if o.get('italic'):
