@@ -5,7 +5,7 @@
  *   met internet, downloadt alles opnieuw op de achtergrond en toont "Nieuwe versie beschikbaar".
  * - Zonder internet wordt gewoon de laatst opgeslagen versie gebruikt.
  */
-const VERSION = '2026-12-07.8';
+const VERSION = '2026-12-07.9';
 const CACHE = 'trompet-' + VERSION;
 
 const CORE = [

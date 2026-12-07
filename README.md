@@ -19,7 +19,7 @@ De bladmuziek in `pieces/` is uitsluitend bedoeld voor eigen studiegebruik; het 
 De knop **Print A4** (rechtsboven, alleen op laptop/desktop) geeft twee keuzes; daarna opent het printvenster
 van de browser met het voorbeeld (ook "Opslaan als PDF" kan daar):
 
-- **Grote noten**: zo groot mogelijk (100%). Een nieuw blad begint bij een nieuw deel of na een rust, zolang dat
+- **Slim & duidelijk**: zo groot mogelijk (100%). Een nieuw blad begint bij een nieuw deel of na een rust, zolang dat
   geen extra blad kost (desnoods tot 85% kleiner); een laatste blad met één regel wordt voorkomen.
 - **Compact**: zo min mogelijk bladen; de noten worden zo groot als dan nog past (niet kleiner dan 65%).
 
