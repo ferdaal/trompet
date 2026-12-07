@@ -11,7 +11,7 @@
  */
 'use strict';
 {
-  const APP_VERSION = '2026-12-07.5'; // gelijk aan VERSION in sw.js (tools/bump_version.py)
+  const APP_VERSION = '2026-12-07.6'; // gelijk aan VERSION in sw.js (tools/bump_version.py)
   const $ = (s) => document.querySelector(s);
   const EPS = 1e-6;
 
@@ -672,7 +672,7 @@
   }
   const DYN_TXT = new Set(['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'sf', 'sfz', 'sffz', 'fp', 'rfz']);
   function declutter(svg, protect) {
-    if (!svg) return [];
+    if (!svg || window.__noDeclutter) return [];
     const prot = (protect || []).map((t) => String(t).trim()).filter(Boolean);
     const isProt = (t) => prot.some((p) => p.includes(t) || t.includes(p));
     const items = [];
@@ -684,16 +684,17 @@
       items.push({ el, x0: b.x, x1: b.x + b.width, y0: b.y, y1: b.y + b.height });
     }
     // notenbalken: groepjes van 5 lange, platte lijnen
-    const lines = items.filter((i) => i.y1 - i.y0 <= 1.6 && i.x1 - i.x0 >= 60);
-    const lineSet = new Set(lines.map((l) => l.el));
+    const lines = items.filter((i) => i.y1 - i.y0 <= 1.6 && i.x1 - i.x0 >= 30);
     lines.sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
     const staves = [];
     for (const l of lines) {
-      const st = staves.find((s) => Math.abs(s.x0 - l.x0) < 3 && l.y0 - s.y1 > 0.5 && l.y0 - s.y1 < 30 && s.n < 5);
-      if (st) { st.y1 = l.y0; st.n++; st.x1 = Math.max(st.x1, l.x1); }
-      else staves.push({ x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y0, n: 1 });
+      const st = staves.find((s) => Math.abs(s.x0 - l.x0) < 3 && Math.abs(s.x1 - l.x1) < 3 && l.y0 - s.y1 > 0.5 && l.y0 - s.y1 < 30 && s.n < 5);
+      if (st) { st.y1 = l.y0; st.n++; st.ls.push(l.el); }
+      else staves.push({ x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y0, n: 1, ls: [l.el] });
     }
     const real = staves.filter((s) => s.n === 5);
+    // alleen echte notenbalklijnen tellen niet als obstakel; een voltahaak of streep wel
+    const lineSet = new Set(real.flatMap((s) => s.ls));
     if (!real.length) return [];
     const space = (real[0].y1 - real[0].y0) / 4;
     const pad = space * 0.35;
@@ -727,6 +728,12 @@
       }
     }
 
+    // vetgedrukte aanwijzingen boven de balk (Moderato, Warmly, liedtitels) schuiven in stap 1b zelf
+    // naast of boven de oefenletter; de oefenletter hoeft ervoor dus niet uit te wijken
+    const isWord = (o) => o.el.tagName === 'text' && (o.el.parentNode && o.el.parentNode.getAttribute('class')) === 'vf-text' &&
+      !DYN_TXT.has(o.el.textContent.trim()) && !isProt(o.el.textContent.trim()) &&
+      /bold|[6-9]00/.test(o.el.getAttribute('font-weight') || getComputedStyle(o.el).fontWeight);
+
     // 1. oefenletters: kader + tekst omhoog tot ze nergens meer overheen vallen
     const boxes = [];
     for (const r of svg.querySelectorAll('rect')) {
@@ -736,12 +743,16 @@
       if (!t || t.tagName !== 'text') continue;
       const own = obstacles.filter((o) => o.el === r || o.el === t);
       if (own.length < 2) continue;
+      // alleen een klein kader met de tekst erin is een oefenletter (geen paginarand o.i.d.)
+      const ro = own.find((o) => o.el === r), to = own.find((o) => o.el === t);
+      if (ro.x1 - ro.x0 > space * 8 || ro.y1 - ro.y0 > space * 4) continue;
+      if (!(to.x0 >= ro.x0 - 2 && to.x1 <= ro.x1 + 2 && to.y0 >= ro.y0 - 2 && to.y1 <= ro.y1 + 2)) continue;
       const box = { x0: Math.min(...own.map((o) => o.x0)), x1: Math.max(...own.map((o) => o.x1)),
         y0: Math.min(...own.map((o) => o.y0)), y1: Math.max(...own.map((o) => o.y1)) };
       let total = 0;
       for (let it = 0; it < 10; it++) {
         const b = { x0: box.x0 - pad, x1: box.x1 + pad, y0: box.y0 + total - pad, y1: box.y1 + total + pad };
-        const hits = obstacles.filter((o) => o.el !== r && o.el !== t && overlapX(o, b) && o.y0 < b.y1 && b.y0 < o.y1);
+        const hits = obstacles.filter((o) => o.el !== r && o.el !== t && !isWord(o) && overlapX(o, b) && o.y0 < b.y1 && b.y0 < o.y1);
         if (!hits.length) break;
         total += Math.min(...hits.map((h) => h.y0)) - pad - (box.y1 + total);
       }
@@ -768,11 +779,8 @@
     // 1b. aanwijzingen boven de balk (Moderato, Warmly, rit., a tempo): naast een oefenletter in
     //     plaats van erboven, en dan omlaag tot net boven wat eronder staat. Zo stapelt er niets.
     const boxEls = new Set(boxes.flatMap((b) => b.els));
-    const words = obstacles.filter((o) => o.el.tagName === 'text' && !boxEls.has(o.el) &&
-      (o.el.parentNode && o.el.parentNode.getAttribute('class')) === 'vf-text' &&
-      !DYN_TXT.has(o.el.textContent.trim()) && !isProt(o.el.textContent.trim()) &&
-      // aanwijzingen boven de balk zijn vet; cresc./dim. onder de balk niet (en blijven staan)
-      /bold|[6-9]00/.test(o.el.getAttribute('font-weight') || getComputedStyle(o.el).fontWeight));
+    // (aanwijzingen boven de balk zijn vet; cresc./dim. onder de balk niet en blijven staan)
+    const words = obstacles.filter((o) => !boxEls.has(o.el) && isWord(o));
     // vetgedrukt wordt soms als twee gelijke teksten getekend; samen met een metronoomgetal op
     // dezelfde regel vormen ze één groepje dat in zijn geheel verschuift
     const groups = [];
@@ -802,13 +810,20 @@
       for (const b of boxes) {
         const bb = { x0: Math.min(...b.own.map((o) => o.x0)), x1: Math.max(...b.own.map((o) => o.x1)),
           y0: Math.min(...b.own.map((o) => o.y0)), y1: Math.max(...b.own.map((o) => o.y1)) };
-        if (!(g.x0 < bb.x1 && bb.x0 < g.x1) || bb.y0 < g.y0 - space) continue;
+        // alleen een oefenletter van dezelfde balk: tussen deze tekst en de notenbalk eronder
+        if (!(g.x0 < bb.x1 && bb.x0 < g.x1) || bb.y0 < g.y0 - space || bb.y1 > st.y0 + space) continue;
         const dx = bb.x1 + pad * 1.5 - g.x0;
         const row = real.filter((q) => Math.abs(q.y0 - st.y0) < 2);
         const right = Math.max(...row.map((q) => q.x1));
         if (dx > 0 && g.x1 + dx <= right + space) {
-          g.m.forEach((w) => { moveX(w.el, dx); w.x0 += dx; w.x1 += dx; });
-          g.x0 += dx; g.x1 += dx;
+          // alleen opschuiven als er op de nieuwe plek niets anders staat
+          const nb = { x0: g.x0 + dx - pad, x1: g.x1 + dx + pad, y0: g.y0 - pad, y1: g.y1 + pad };
+          const clash = obstacles.some((o) => !mine.has(o.el) && !lineSet.has(o.el) && !b.els.includes(o.el) &&
+            o.x0 < nb.x1 && nb.x0 < o.x1 && o.y0 < nb.y1 && nb.y0 < o.y1);
+          if (!clash) {
+            g.m.forEach((w) => { moveX(w.el, dx); w.x0 += dx; w.x1 += dx; });
+            g.x0 += dx; g.x1 += dx;
+          }
         }
       }
       let ceil = st.y0;
@@ -822,6 +837,18 @@
       if (dy > space * 0.5) {
         g.m.forEach((w) => { shiftEl(w.el, dy); w.y0 += dy; w.y1 += dy; });
         g.y0 += dy; g.y1 += dy;
+      }
+      // staat de tekst toch nog ergens overheen (bijv. een oefenletter ernaast), dan omhoog
+      let up = 0;
+      for (let it = 0; it < 8; it++) {
+        const b = { x0: g.x0 - pad, x1: g.x1 + pad, y0: g.y0 + up - pad / 2, y1: g.y1 + up + pad / 2 };
+        const hits = obstacles.filter((o) => !mine.has(o.el) && !lineSet.has(o.el) && o.x0 < b.x1 && b.x0 < o.x1 && o.y0 < b.y1 && b.y0 < o.y1);
+        if (!hits.length) break;
+        up += Math.min(...hits.map((h) => h.y0)) - pad / 2 - (g.y1 + up);
+      }
+      if (up < -0.5 && up > -space * 8) {
+        g.m.forEach((w) => { shiftEl(w.el, up); w.y0 += up; w.y1 += up; });
+        g.y0 += up; g.y1 += up;
       }
     }
 
@@ -1635,5 +1662,5 @@
   window.addEventListener('appinstalled', () => { $('#btnInstall').hidden = true; });
 
   // voor tests
-  window.__speler = { G, renderPrint, parseScore, buildOrder, buildTimeline, soundingSpelling, dutchName, S };
+  window.__speler = { G, declutter, protectedTexts, renderPrint, parseScore, buildOrder, buildTimeline, soundingSpelling, dutchName, S };
 }
