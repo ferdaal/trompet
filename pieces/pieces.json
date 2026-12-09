@@ -40,5 +40,12 @@
     "part": "Part 2 in Bes",
     "file": "pieces/pirates-part2.musicxml",
     "tempo": 100
+  },
+  {
+    "id": "let-it-go",
+    "title": "Let It Go",
+    "part": "Trumpet 2 in Bes",
+    "file": "pieces/let-it-go-trumpet2.musicxml",
+    "tempo": 72
   }
 ]

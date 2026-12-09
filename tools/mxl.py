@@ -15,7 +15,7 @@ Per maat een string met tokens, gescheiden door spaties:
 Opties per maat (keyword-argumenten van m()):
   time=(3,4)  key=-1  words='Trio' (vet, boven)  tempo=114 (metronoomgetal ♩=, ook voor afspelen; tellen per minuut, in 6/8 met tempo_unit='♩.')  italic='legato' (boven)  rehearsal='58'
   dyn='f'  below='rit.' (cursief onder de balk)  wedge='crescendo'|'diminuendo' (over de hele maat)  repeat_fwd  repeat_bwd
-  tie_in (eerste noot is overgebonden vanuit de maat vóór de volta)  ending=(1,'stop') (volta van één maat)  ending_start=1 + ending_end=(1,'stop') (volta over meer maten)  bar='light-light'|'light-heavy'  fine  dc  multirest=8  pickup (opmaat)
+  tie_in (eerste noot is overgebonden vanuit de maat vóór de volta)  ending=(1,'stop') (volta van één maat)  ending_start=1 + ending_end=(1,'stop') (volta over meer maten)  bar='light-light'|'light-heavy'  fine  dc  segno (𝄋 aan het begin)  ds='D.S. al Coda'  tocoda (aan het eind)  coda (begin coda)  newline (nieuwe regel)  multirest=8  pickup (opmaat)
 """
 import re, sys
 from xml.sax.saxutils import escape
@@ -143,6 +143,8 @@ class Piece:
             self.assign_beams(notes)
             attrs = f' implicit="yes"' if o.get('pickup') else ''
             a(f'    <measure number="{num}"{attrs}>')
+            if o.get('newline'):
+                a('      <print new-system="yes"/>')   # begint op een nieuwe regel (bijv. de coda)
             if o.get('repeat_fwd'):
                 a('      <barline location="left"><bar-style>heavy-light</bar-style><repeat direction="forward"/></barline>')
             if o.get('ending') or o.get('ending_start'):
@@ -165,6 +167,11 @@ class Piece:
                 a(f'      <attributes><measure-style><multiple-rest>{o["multirest"]}</multiple-rest></measure-style></attributes>')
             if o.get('rehearsal'):
                 a(f'      <direction placement="above"><direction-type><rehearsal enclosure="square" font-weight="bold">{escape(o["rehearsal"])}</rehearsal></direction-type></direction>')
+            if o.get('segno'):
+                a('      <direction placement="above"><direction-type><segno/></direction-type><sound segno="segno"/></direction>')
+            if o.get('coda'):
+                # begin van de coda: coda-teken + tekst; de speler springt hierheen na "To Coda"
+                a('      <direction placement="above"><direction-type><coda/></direction-type><direction-type><words font-weight="bold">Coda</words></direction-type><sound coda="coda"/></direction>')
             if o.get('words') or o.get('tempo'):
                 # metronoomgetal in dezelfde tekstregel: OSMD zet een los metronoom-element over de tekst heen
                 # tempo telt in tellen per minuut; in 6/8 is de tel een gepunteerde kwart (tempo_unit='♩.')
@@ -240,6 +247,11 @@ class Piece:
                 a('      <direction placement="below"><direction-type><wedge type="stop"/></direction-type></direction>')
             if o.get('fine'):
                 a('      <direction placement="below"><direction-type><words font-style="italic" font-weight="bold">Fine</words></direction-type><sound fine="yes"/></direction>')
+            if o.get('tocoda'):
+                # alleen tekst (geen coda-element), anders ziet de speler dit voor het begin van de coda aan
+                a('      <direction placement="above"><direction-type><words font-weight="bold">To Coda ⊕</words></direction-type><sound tocoda="coda"/></direction>')
+            if o.get('ds'):
+                a(f'      <direction placement="above"><direction-type><words font-weight="bold">{escape(o["ds"] if isinstance(o["ds"], str) else "D.S. al Coda")}</words></direction-type><sound dalsegno="segno"/></direction>')
             if o.get('dc'):
                 a('      <direction placement="below"><direction-type><words font-style="italic" font-weight="bold">D.C.</words></direction-type><sound dacapo="yes"/></direction>')
             end_r = o.get('ending') or o.get('ending_end')

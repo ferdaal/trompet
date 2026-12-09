@@ -1,0 +1,71 @@
+"""Let It Go (Frozen) - Bb Trumpet 2. Music and lyrics by Kristen Anderson-Lopez and Robert Lopez, arr. Johnnie Vinson.
+Overgenomen van een scan (200 dpi, telefoonscan), maat voor maat nagelezen.
+Vorm: intro (16 maten rust) - 17-24 - 𝄋 25 ... To Coda (42) ... 60 D.S. al Coda - Coda 61-70.
+"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from mxl import Piece
+
+P = Piece('Let It Go', composer='Kristen Anderson-Lopez en Robert Lopez, arr. Johnnie Vinson', part='Trumpet 2 in Bes',
+          rights='© 2013 Wonderland Music Company, Inc. Arr. © 2014 Wonderland Music Company, Inc. Transcriptie uitsluitend voor eigen studiegebruik.')
+m = P.m
+
+P.rests(1, 8, time=(4, 4), key=-1, words="Moderately, in 4")
+P.rests(9, 8, rehearsal="9")
+m(17, "r:q [A4:e- A4:e-~] A4:q C5:q", rehearsal="17", dyn="mp")
+m(18, "A4:w")
+m(19, "G4:h. [A4:e( Bb4:e]")
+m(20, "A4:w)")
+m(21, "r:q [A4:e- A4:e-] G4:e- F4:q G4:e-~")
+m(22, "G4:q [G4:e( A4:e] G4:q) F4:q")
+m(23, "{<} D4:w~")
+m(24, "D4:h. {|} {mf} r:q")
+P.rests(25, 2, rehearsal="25", segno=True)
+m(27, "r:q [D4:e( C4:e)] D4:q [D4:e- C4:e-]", dyn="mf")
+m(28, "D4:e- E4:q F4:e-~ F4:q E4:q")
+m(29, "E4:q r:q r:h")
+P.rests(30, 4)
+m(34, "r:h r:e {f} D4:e- [E4:e- F4:e~]")
+m(35, "F4:h r:e C4:e- [C4:e- G4:e~]", rehearsal="35")
+m(36, "G4:h r:q [F4:e- D4:e-]")
+m(37, "[D4:e- D4:e-] D4:q D4:e- E4:q F4:e-~")
+m(38, "F4:h r:e D4:e- [E4:e- F4:e~]")
+m(39, "F4:h r:e C4:e- [A4:e- G4:e~]")
+m(40, "G4:h r:e F4:e- [G4:e- A4:e~]")
+m(41, "A4:q [A4:e- Bb4:e~] [Bb4:e( A4:e G4:e F4:e)]")
+m(42, "[G4:e- F4:e~] F4:h.", tocoda=True)
+m(43, "A4:q.> F4:e>~ F4:q E4:q>~", rehearsal="43")
+m(44, "E4:h F4:q- F4:q-")
+m(45, "A4:q.> F4:e>~ F4:q D4:q>~")
+m(46, "{>} D4:h., {|} {mf} [F4:e- F4:e-]")
+m(47, "C4:q. C4:e-~ C4:q C4:q~")
+m(48, "{>} C4:w {|}")
+m(49, "R")
+m(50, "r:h {mf} F4:q* [F4:e* F4:e~]")
+m(51, "{>} F4:h {|} r:h", rehearsal="51")
+m(52, "R")
+m(53, "r:q [A4:e- A4:e-] A4:q [A4:e- A4:e~]", dyn="mf")
+m(54, "A4:q F4:q- r:q F4:q-")
+m(55, "C5:q- [C5:e- Bb4:e~] Bb4:q [A4:e- G4:e~]")
+m(56, "G4:h r:h")
+m(57, "F4:q* F4:q* F4:q* F4:q*", dyn="mp")
+m(58, "D4:q* D4:q* D4:q* D4:q*")
+m(59, "F4:q- [F4:e- E4:e-~] [E4:e- D4:e-] D4:q~", dyn="mf")
+m(60, "D4:h, {>} [G4:e( D4:e D4:e G4:e)] {|}", ds="D.S. al Coda", bar='light-light')
+# ---------------- Coda ----------------
+m(61, "A4:q.> F4:e>~ F4:q E4:q>~", coda=True, newline=True, dyn="f")
+m(62, "E4:h F4:q- F4:q-")
+m(63, "A4:q.> F4:e>~ F4:q F4:q>~")
+m(64, "F4:w~")
+m(65, "F4:h. [F4:e- F4:e-]")
+m(66, "E4:q.> F4:e>~ F4:q C5:q>~")
+m(67, "{<} C5:w~")
+m(68, "C5:h.~ C5:e {|} {ff} r:e")
+m(69, "R", below="slight rit.")
+m(70, "RF", bar='light-heavy')
+
+if __name__ == '__main__':
+    xml, problems = P.build()
+    open(sys.argv[1], 'w', encoding='utf-8').write(xml)
+    print('maten:', len(P.order), '| problemen:', len(problems))
+    for pr in problems: print(' ', pr)
